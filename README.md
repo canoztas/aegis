@@ -19,6 +19,10 @@
 
 [![Blackhat Arsenal Asia 2026](https://img.shields.io/badge/Black%20Hat%20Arsenal-Asia%202026-blue.svg)](https://blackhat.com/asia-26/arsenal/schedule/index.html#aegis-llm-sast-framework-for-blacklight-code-hunts-50234)
 
+[![DEF CON 34 AppSec Village](https://img.shields.io/badge/DEF%20CON%2034-AppSec%20Village-black.svg)](https://www.appsecvillage.com/events/dc-2026/aegis-of-the-vulnerable-a-unified-pipeline-for-ai-based-sast-1248496)
+
+**Aegis of the Vulnerable: A Unified Pipeline for AI-Based SAST** — AppSec Village @ DEF CON, Aug 7 2026, 11:30–12:30
+
 <img src="aegis/static/img/aegis-icon.svg" alt="aegis logo" width="200"/>
 </div>
 
