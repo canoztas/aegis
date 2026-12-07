@@ -365,6 +365,10 @@ class ClaudeCodeSecurityProvider:
                 error_msg = envelope.get("result", "Unknown error")
                 raise RuntimeError(f"Claude Code returned an error: {error_msg}")
 
+            structured = envelope.get("structured_output")
+            if isinstance(structured, dict) and "findings" in structured:
+                return json.dumps(structured)
+
             result = envelope.get("result", "")
             if result:
                 return str(result)
@@ -374,11 +378,28 @@ class ClaudeCodeSecurityProvider:
 
     @staticmethod
     def _extract_last_json_object(text: str) -> Optional[str]:
-        """Find the last balanced ``{...}`` blob in *text*.
+        """Find the last top-level JSON object in *text*.
 
         Claude Code may emit multiple JSON-L lines (progress events)
         followed by a final result object.  We want only the last one.
+        Whole-text and per-line parses come first: the result envelope ends
+        with nested objects (``usage``, ``subagent_stats``), so scanning back
+        from the last ``{`` alone returns one of those instead of the envelope.
         """
+        stripped = text.strip()
+        try:
+            if isinstance(json.loads(stripped), dict):
+                return stripped
+        except json.JSONDecodeError:
+            pass
+        for line in reversed(stripped.splitlines()):
+            line = line.strip()
+            if line.startswith("{"):
+                try:
+                    if isinstance(json.loads(line), dict):
+                        return line
+                except json.JSONDecodeError:
+                    continue
         last_start = text.rfind("{")
         while last_start >= 0:
             depth = 0

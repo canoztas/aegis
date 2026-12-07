@@ -1,8 +1,11 @@
 """Consensus engine for merging findings from multiple models."""
 import hashlib
+import logging
 from typing import Dict, List, Literal, Optional, Any, Set, Tuple
 from aegis.data_models import Finding, ModelResponse
 from aegis.prompt_builder import PromptBuilder
+
+logger = logging.getLogger(__name__)
 
 # Lines of slack used when deciding whether two findings refer to the same
 # location. Different models often report slightly different line ranges for
@@ -213,6 +216,7 @@ class ConsensusEngine:
                     consensus_findings.extend(_run_judge_runtime(file_path, candidate_data))
             except Exception:
                 # Fallback to union if judge fails
+                logger.exception("Judge failed on %s; falling back to union for this file", file_path)
                 consensus_findings.extend(self._deduplicate_findings(findings))
 
         return consensus_findings

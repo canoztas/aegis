@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, List, Optional
 from aegis.models.runners.base import BaseRunner
-from aegis.models.schema import ParserResult, FindingCandidate
+from aegis.models.schema import ModelRole, ParserResult, FindingCandidate
 
 
 class JudgeRunner(BaseRunner):
@@ -17,6 +17,16 @@ class JudgeRunner(BaseRunner):
 
     Use case: GPT-4, Claude, or specialized judge models
     """
+
+    def __init__(
+        self,
+        provider: Any,
+        parser: Any,
+        config: Optional[Dict[str, Any]] = None,
+        role: Optional[ModelRole] = None,
+    ):
+        """Initialize judge runner (the runtime builds it without a role)."""
+        super().__init__(provider, parser, role or ModelRole.JUDGE, config)
 
     DEFAULT_PROMPT_TEMPLATE = """You are the final adjudicator in a security review. Several independent analysis models scanned the same file and produced the candidate findings below. Decide which ones are real.
 

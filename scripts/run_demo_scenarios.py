@@ -99,6 +99,19 @@ def run_scenario(scenario: Dict[str, Any], args: argparse.Namespace, models: Lis
             return {"scenario": scenario["id"], "status": "skipped"}
         form["judge_model_id"] = judge
         print(f"judge: {judge}")
+    if scenario["strategy"] == "cascade":
+        # The server only auto-builds a cascade from symbolic detectors
+        # (semgrep/joern/codeql); without them it refuses the scan. Split the
+        # panel by role: triage models form pass 1, the rest pass 2.
+        roles = {m["model_id"]: set(m.get("roles") or []) for m in models}
+        pass1 = [m for m in panel if "triage" in roles.get(m, set())]
+        pass2 = [m for m in panel if m not in pass1]
+        if not pass1 or not pass2:
+            print("skipped: cascade needs at least one triage model and one other model")
+            return {"scenario": scenario["id"], "status": "skipped"}
+        form["pass1_models"] = ",".join(pass1)
+        form["pass2_models"] = ",".join(pass2)
+        print(f"pass 1: {', '.join(pass1)}   pass 2: {', '.join(pass2)}")
     print(f"target: {scenario['target']}   strategy: {scenario['strategy']}   panel: {', '.join(panel)}")
 
     base = args.url.rstrip("/")

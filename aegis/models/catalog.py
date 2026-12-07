@@ -674,8 +674,11 @@ AGENTIC_CLAUDE_CODE_SECURITY_DEEP = {
     "parser_config": {},
     "settings": {
         "claude_model": "opus",
-        "max_turns": 1,
-        "timeout": 300,
+        # Deep runs read neighbouring files (decorators, config) before they
+        # answer, and the structured-output reply takes one more turn: at 5
+        # (the provider's floor) the CLI stops with error_max_turns.
+        "max_turns": 15,
+        "timeout": 900,
         "skip_permissions": True,
     },
     "size_mb": 0,

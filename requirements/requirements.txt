@@ -10,6 +10,7 @@ werkzeug>=3.0.0
 
 # HTTP and Networking
 requests>=2.31.0
+httpx>=0.27.0
 aiohttp>=3.9.0
 
 # Data Validation

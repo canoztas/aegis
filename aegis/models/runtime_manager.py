@@ -43,13 +43,13 @@ class ModelRuntime:
         parser_id = model.parser_id
         if not parser_id and model.model_type == ModelType.TOOL_ML:
             parser_id = "tool_result"
+        self.parser = get_parser(parser_id or "json_schema", parser_cfg)
         # Route the JUDGE role to the citation/guard-gated parser by default so
         # the adjudicator only emits findings with a file:line + guard argument.
-        if not parser_id:
-            role_values = {getattr(r, "value", r) for r in (model.roles or [])}
-            if "judge" in role_values:
-                parser_id = "judge_gated"
-        self.parser = get_parser(parser_id or "json_schema", parser_cfg)
+        # Only the judge runner uses it: a model that is both scanner and judge
+        # must keep the plain parser for its scan roles, or the gate drops
+        # every scan finding (they carry no guard argument).
+        self.judge_parser = self.parser if parser_id else get_parser("judge_gated", parser_cfg)
         self.runners: Dict[ModelRole, Any] = {}
         self.keep_alive_seconds = self.runtime_spec.keep_alive_seconds
         self.last_used = time.time()
@@ -116,7 +116,7 @@ class ModelRuntime:
         if role == ModelRole.TRIAGE:
             return TriageRunner(self.provider, self.parser, config=runner_config)
         if role == ModelRole.JUDGE:
-            return JudgeRunner(self.provider, self.parser, config=runner_config)
+            return JudgeRunner(self.provider, self.judge_parser, config=runner_config)
         if role == ModelRole.EXPLAIN:
             return ExplainRunner(self.provider, self.parser, config=runner_config)
         return DeepScanRunner(self.provider, self.parser, config=runner_config)

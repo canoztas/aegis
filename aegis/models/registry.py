@@ -110,6 +110,8 @@ class ModelRegistry:
         # from the DB (pydantic use_enum_values -> strings) can be re-registered
         # without an AttributeError on ``.value``.
         model_type_value = model_type.value if isinstance(model_type, ModelType) else str(model_type)
+        status_value = status.value if isinstance(status, ModelStatus) else str(status)
+        availability_value = availability.value if isinstance(availability, ModelAvailability) else str(availability)
         first_role = None
         if roles:
             first_role = roles[0].value if isinstance(roles[0], ModelRole) else str(roles[0])
@@ -169,8 +171,8 @@ class ModelRegistry:
                         roles_json,
                         parser_id,
                         config_json,
-                        status.value,
-                        availability.value,
+                        status_value,
+                        availability_value,
                         first_role,
                         model_id,
                     ),
@@ -195,8 +197,8 @@ class ModelRegistry:
                         roles_json,
                         parser_id,
                         config_json,
-                        status.value,
-                        availability.value,
+                        status_value,
+                        availability_value,
                         first_role,
                     ),
                 )
