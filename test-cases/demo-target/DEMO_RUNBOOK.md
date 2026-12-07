@@ -116,5 +116,5 @@ What the rehearsal showed:
 - Majority vote on the Node.js target kept 1 of 6: models found the bugs but
   labelled them with CWEs from different families, so they did not cluster.
 - Claude Code found both cross-file authorization bugs and cited
-  `auth/decorators.py`. It costs about 0.17 USD per file.
+  `auth/decorators.py`. It costs about 0.17 USD per deep-scan call.
 - Wi-Fi was not actually switched off for the air-gapped run.
