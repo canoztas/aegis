@@ -1,0 +1,43 @@
+id: gptscan-c-buffer-overflow
+cwe: CWE-120
+title: Unbounded Buffer Copy (C)
+languages: [c, cpp]
+severity: high
+scenario: >
+  The function copies data into a fixed-size stack/heap buffer using an unbounded
+  string/format routine.
+property: >
+  Does externally-controlled input (argv, getenv, scanf/fgets) reach an unbounded
+  copy sink (strcpy, strcat, sprintf, gets) without a length-bounded alternative
+  (strncpy/snprintf) or explicit size check?
+function_contain_any:
+  - "strcpy("
+  - "strcat("
+  - "sprintf("
+  - "gets("
+function_not_contain_any: []
+recommendation: >
+  Use length-bounded APIs (strncpy, strlcpy, snprintf) with correct sizes; never
+  use gets(); validate input length before copying.
+semgrep:
+  rules:
+    - id: gptscan-c-bof-confirm
+      languages: [c, cpp]
+      severity: ERROR
+      mode: taint
+      message: Externally-controlled input reaches an unbounded buffer-copy sink
+      metadata:
+        cwe: ["CWE-120: Buffer Copy without Checking Size of Input"]
+        confidence: MEDIUM
+      pattern-sources:
+        - pattern: getenv(...)
+        - pattern: argv[$I]
+        - pattern: scanf(...)
+        - pattern: fgets(...)
+      pattern-sinks:
+        - pattern: strcpy($DST, $SRC)
+        - pattern: strcat($DST, $SRC)
+        - pattern: sprintf(...)
+      pattern-sanitizers:
+        - pattern: strncpy(...)
+        - pattern: snprintf(...)

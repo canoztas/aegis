@@ -68,16 +68,11 @@ class BaseRunner(ABC):
         Returns:
             Formatted prompt
         """
-        if not isinstance(template, str):
-            return str(template)
-        try:
-            return template.format(**variables)
-        except Exception:
-            # Fallback for user-provided templates that contain raw JSON braces.
-            safe = template
-            for key, value in variables.items():
-                safe = safe.replace(f"{{{key}}}", "" if value is None else str(value))
-            return safe
+        # Shared with the prompt editor's preview so both render identically
+        # (including the fallback for hand-edited templates with raw braces).
+        from aegis.prompt_store import render_template
+
+        return render_template(template, **variables)
 
     def build_prompt(self, prompt: str, context: Optional[Dict[str, Any]] = None) -> str:
         """
@@ -86,3 +81,41 @@ class BaseRunner(ABC):
         Default behavior is passthrough. Runners can override to apply templates.
         """
         return prompt
+
+    async def _call_provider(
+        self,
+        prompt: str,
+        context: Optional[Dict[str, Any]] = None,
+        system_prompt: Optional[str] = None,
+        **kwargs,
+    ) -> Any:
+        """
+        Invoke the underlying provider via its duck-typed contract.
+
+        Providers expose EITHER async ``analyze(prompt, context)`` (HF / tool
+        lanes) OR sync ``generate(prompt[, system_prompt])`` (cloud / Ollama /
+        agentic lanes). This mirrors the dispatch inlined by TriageRunner and
+        DeepScanRunner so every runner shares one provider-call path.
+
+        Args:
+            prompt: Fully-formatted prompt to send to the provider.
+            context: Execution context (passed to async analyze providers).
+            system_prompt: Optional system prompt; only applied when the
+                provider's ``generate`` actually accepts one.
+            **kwargs: Extra provider arguments (forwarded to analyze providers).
+
+        Returns:
+            Raw provider output (str for LLM lanes, ParserResult for tool lanes).
+        """
+        if hasattr(self.provider, "analyze"):
+            return await self.provider.analyze(prompt, context, **kwargs)
+        if hasattr(self.provider, "generate"):
+            import inspect
+
+            sig = inspect.signature(self.provider.generate)
+            if system_prompt is not None and "system_prompt" in sig.parameters:
+                return self.provider.generate(prompt, system_prompt=system_prompt)
+            return self.provider.generate(prompt)
+        raise ValueError(
+            f"Provider {self.provider!r} has no analyze() or generate() method"
+        )

@@ -70,7 +70,9 @@ async function renderScanResults(data) {
 function renderScanStatus(data) {
   const statusContainer = document.getElementById("scanStatus");
   const timestamp = data.created_at || "UNKNOWN";
-  const modelsUsed = Object.keys(data.per_model_findings || {}).length;
+  // Count the whole panel, including models that ran and reported nothing.
+  const modelsUsed = (data.agreement && data.agreement.panel_size)
+    || Object.keys(data.per_model_findings || {}).length;
 
   statusContainer.innerHTML = `
     <span class="text-muted">TIMESTAMP:</span>
@@ -187,133 +189,296 @@ async function renderConsensusFindings(findings) {
   container.innerHTML = html;
 }
 
+// --- Disagreement board -----------------------------------------------------
+// Rendered from the server-side agreement report (aegis/consensus/agreement.py):
+// one row per finding cluster, one column per panel model, showing who reported
+// it, who stayed silent, and whether the active strategy kept or dropped it.
+let disagreementFilter = "all";
+const DISAGREEMENT_PAGE = 150; // rows rendered before "show all" (large scans)
+let disagreementShowAll = false;
+
 function renderWarRoom(data) {
   const container = document.getElementById("warRoomContent");
   if (!container) return; // Guard for older templates
 
-  const perModel = data.per_model_findings || {};
-  const models = Object.keys(perModel);
-
-  if (models.length < 2) {
+  const report = data.agreement;
+  if (!report || (report.panel_size || 0) < 2) {
     container.innerHTML = `
-            <div class="empty-state">
-                <i class="bi bi-hdd-network"></i>
-                <h3 class="mt-3 mb-2 text-uppercase">NOT_ENOUGH_DATA</h3>
-                <p class="lead text-muted">War Room requires at least 2 models to analyze consensus.</p>
-            </div>`;
+      <div class="empty-state">
+        <i class="bi bi-hdd-network"></i>
+        <h3 class="mt-3 mb-2 text-uppercase">NOT_ENOUGH_DATA</h3>
+        <p class="lead text-muted">Disagreement analysis needs at least 2 models in the panel.</p>
+      </div>`;
     return;
   }
 
-  // 1. Calculate Overlap
-  // Finding unique ID = file + line + type (approx)
-  const allFindingsMap = new Map();
-  const modelContribution = {};
+  window.currentAgreement = report;
+  const badge = document.getElementById("contestedCount");
+  if (badge) {
+    const n = report.summary.contested;
+    badge.textContent = n;
+    badge.style.display = n > 0 ? "inline-block" : "none";
+  }
+  renderDisagreementBoard();
+}
 
-  models.forEach(model => {
-    modelContribution[model] = { unique: 0, total: 0 };
-    (perModel[model] || []).forEach(f => {
-      const key = `${f.file}:${f.start_line}:${f.type}`;
-      if (!allFindingsMap.has(key)) {
-        allFindingsMap.set(key, { models: [], finding: f });
-      }
-      allFindingsMap.get(key).models.push(model);
-      modelContribution[model].total++;
-    });
+function agreementStatusMeta(status) {
+  if (status === "unanimous") return { label: "UNANIMOUS", cls: "st-unanimous" };
+  if (status === "contested") return { label: "CONTESTED", cls: "st-contested" };
+  return { label: "SINGLE SOURCE", cls: "st-single" };
+}
+
+function setDisagreementFilter(filter) {
+  disagreementFilter = filter;
+  disagreementShowAll = false;
+  renderDisagreementBoard();
+}
+window.setDisagreementFilter = setDisagreementFilter;
+
+function showAllDisagreementRows() {
+  disagreementShowAll = true;
+  renderDisagreementBoard();
+}
+window.showAllDisagreementRows = showAllDisagreementRows;
+
+function openClusterInspector(clusterId) {
+  const report = window.currentAgreement;
+  if (!report) return;
+  const c = report.clusters.find((x) => x.id === clusterId);
+  if (!c) return;
+  const confidences = Object.values(c.confidence_by_model || {});
+  openCinematicInspector({
+    file: c.file,
+    severity: c.severity,
+    confidence: confidences.length ? Math.max(...confidences) : 0,
+    name: c.name,
+    start_line: c.start_line,
+    end_line: c.end_line,
+    message: c.message,
   });
+}
+window.openClusterInspector = openClusterInspector;
 
-  let consensusCount = 0;
-  let contentiousCount = 0;
+function renderDisagreementBoard() {
+  const container = document.getElementById("warRoomContent");
+  const report = window.currentAgreement;
+  if (!container || !report) return;
 
-  allFindingsMap.forEach((val, key) => {
-    if (val.models.length === models.length) consensusCount++;
-    if (val.models.length === 1) {
-      modelContribution[val.models[0]].unique++;
-      contentiousCount++;
-    }
+  const s = report.summary;
+  const strategy = String(report.strategy || "consensus").replace(/_/g, " ").toUpperCase();
+  const models = report.panel;
+
+  const filters = [
+    { id: "all", label: "ALL", count: s.total },
+    { id: "contested", label: "CONTESTED", count: s.contested },
+    { id: "single_source", label: "SINGLE SOURCE", count: s.single_source },
+    { id: "unanimous", label: "UNANIMOUS", count: s.unanimous },
+    { id: "dropped", label: "DROPPED BY " + strategy, count: s.dropped_by_strategy },
+  ];
+  const filterHtml = filters.map((f) => `
+    <button type="button" class="dg-filter ${disagreementFilter === f.id ? "active" : ""}"
+            onclick="setDisagreementFilter('${f.id}')">
+      ${escapeHtml(f.label)} <span class="dg-filter-count">${f.count}</span>
+    </button>`).join("");
+
+  const matching = report.clusters.filter((c) => {
+    if (disagreementFilter === "all") return true;
+    if (disagreementFilter === "dropped") return !c.in_consensus;
+    return c.status === disagreementFilter;
   });
+  const rows = disagreementShowAll ? matching : matching.slice(0, DISAGREEMENT_PAGE);
+  const hidden = matching.length - rows.length;
 
-  // 2. Render UI
-  let modelStatsHtml = models.map(m => `
-        <div class="col-md-4">
-            <div class="p-3 bg-surface border border-subtle rounded-1 text-center">
-                <h6 class="text-primary font-monospace">${m}</h6>
-                <div class="d-flex justify-content-center gap-3 mt-2">
-                    <div>
-                        <div class="fs-4 fw-bold text-light">${modelContribution[m].total}</div>
-                        <div class="extra-small text-muted">TOTAL</div>
-                    </div>
-                    <div class="border-start border-secondary mx-1"></div>
-                    <div>
-                        <div class="fs-4 fw-bold text-warning">${modelContribution[m].unique}</div>
-                        <div class="extra-small text-muted">UNIQUE</div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    `).join('');
+  const headCells = models.map((m) => `
+    <th class="dg-model" title="${escapeHtml(m)}"><span>${escapeHtml(formatModelIdForBadge(m))}</span></th>`).join("");
+
+  const bodyRows = rows.map((c) => {
+    const meta = agreementStatusMeta(c.status);
+    const cells = models.map((m) => {
+      const hit = c.supporters.includes(m);
+      const conf = (c.confidence_by_model || {})[m];
+      const title = hit
+        ? `${m}: reported${conf !== undefined ? ` (${Math.round(conf * 100)}% confidence)` : ""}`
+        : `${m}: silent`;
+      return `<td class="dg-cell" title="${escapeHtml(title)}"><span class="dg-dot ${hit ? "hit" : "miss"}"></span></td>`;
+    }).join("");
+    const pct = Math.round(c.agreement * 100);
+    return `
+      <tr class="dg-row" onclick="openClusterInspector(${c.id})">
+        <td class="dg-finding">
+          <div class="d-flex align-items-center gap-2 mb-1">
+            <span class="severity-badge ${escapeHtml(c.severity)}">${escapeHtml(c.severity)}</span>
+            <span class="badge bg-secondary font-monospace">${escapeHtml(c.cwe || "CWE-UNKNOWN")}</span>
+            <span class="dg-status ${meta.cls}">${meta.label}</span>
+          </div>
+          <div class="dg-name">${escapeHtml(c.name || "Unnamed finding")}</div>
+          <div class="dg-loc">${escapeHtml(c.file)}:${c.start_line}${c.end_line !== c.start_line ? "-" + c.end_line : ""}</div>
+        </td>
+        ${cells}
+        <td class="dg-agree">
+          <div class="dg-bar"><div class="dg-bar-fill ${meta.cls}" style="width:${pct}%"></div></div>
+          <div class="dg-agree-text">${c.supporters.length}/${report.panel_size} &middot; ${pct}%</div>
+        </td>
+        <td class="dg-verdict">
+          <span class="dg-verdict-pill ${c.in_consensus ? "kept" : "dropped"}">${c.in_consensus ? "KEPT" : "DROPPED"}</span>
+        </td>
+      </tr>`;
+  }).join("");
+
+  const table = rows.length === 0
+    ? `<div class="text-center text-muted font-monospace small py-5">No findings match this filter.</div>`
+    : `<div class="table-responsive">
+        <table class="dg-table">
+          <thead>
+            <tr>
+              <th class="dg-finding-h">FINDING</th>
+              ${headCells}
+              <th>AGREEMENT</th>
+              <th title="Whether the ${escapeHtml(strategy)} strategy kept this finding">${escapeHtml(strategy)}</th>
+            </tr>
+          </thead>
+          <tbody>${bodyRows}</tbody>
+        </table>
+      </div>
+      ${hidden > 0 ? `<button type="button" class="dg-more" onclick="showAllDisagreementRows()">SHOW ${hidden} MORE</button>` : ""}`;
 
   container.innerHTML = `
-        <div class="row g-4">
-            <!-- Central Intelligence -->
-            <div class="col-12 text-center mb-2">
-                <div class="d-inline-flex align-items-center gap-4 p-3 bg-panel border border-primary border-opacity-25 rounded-pill shadow-sm">
-                    <div class="text-end">
-                        <div class="text-aegis-gold fs-5 font-monospace fw-bold">${consensusCount}</div>
-                        <div class="extra-small text-muted text-uppercase">High Certainty (100% Agree)</div>
-                    </div>
-                    <div class="vr bg-secondary opacity-50" style="height: 30px;"></div>
-                    <div class="text-start">
-                        <div class="text-info fs-5 font-monospace fw-bold">${contentiousCount}</div>
-                        <div class="extra-small text-muted text-uppercase">Contentious (Single Source)</div>
-                    </div>
-                </div>
-            </div>
+    <div class="dg-summary">
+      <div class="dg-stat"><div class="dg-stat-value">${report.panel_size}</div><div class="dg-stat-label">Models in panel</div></div>
+      <div class="dg-stat"><div class="dg-stat-value st-unanimous">${s.unanimous}</div><div class="dg-stat-label">Unanimous</div></div>
+      <div class="dg-stat"><div class="dg-stat-value st-contested">${s.contested}</div><div class="dg-stat-label">Contested</div></div>
+      <div class="dg-stat"><div class="dg-stat-value st-single">${s.single_source}</div><div class="dg-stat-label">Single source</div></div>
+      <div class="dg-stat"><div class="dg-stat-value">${s.dropped_by_strategy}</div><div class="dg-stat-label">Dropped by ${escapeHtml(strategy)}</div></div>
+      <div class="dg-stat"><div class="dg-stat-value">${Math.round(s.mean_agreement * 100)}%</div><div class="dg-stat-label">Mean agreement</div></div>
+    </div>
+    ${report.note ? `<div class="dg-note"><i class="bi bi-info-circle me-2"></i>${escapeHtml(report.note)}</div>` : ""}
+    ${renderStrategyWhatIf(report)}
+    <div class="dg-filters">${filterHtml}</div>
+    ${table}
+    <div class="dg-legend">
+      <span><span class="dg-dot hit"></span> reported</span>
+      <span><span class="dg-dot miss"></span> silent</span>
+      <span>Most contested first. Click a row to inspect the code.</span>
+    </div>
+    ${renderPairwiseOverlap(report)}
+  `;
+}
 
-            <!-- Model Breakdown -->
-            ${modelStatsHtml}
-
-            <!-- Insight Card -->
-            <div class="col-12">
-                 <div class="card bg-surface border-subtle">
-                    <div class="card-body">
-                        <h6 class="text-uppercase text-muted font-monospace mb-3"><i class="bi bi-lightbulb me-2"></i> Tactical Analysis</h6>
-                        <p class="text-secondary mb-0">
-                            ${consensusCount > 0
-      ? "Multiple models confirmed critical vectors. High confidence in consensus findings."
-      : "Models show high divergence. Manual verification recommended for 'Unique' findings."}
-                        </p>
-                    </div>
-                 </div>
-            </div>
+// Same raw findings, replayed through each vote-based strategy: shows what
+// the choice of strategy costs or buys without re-running a single model.
+function renderStrategyWhatIf(report) {
+  const w = report.what_if;
+  if (!w) return "";
+  const active = String(report.strategy || "");
+  const items = [
+    { id: "union", label: "UNION", hint: "keep everything any model reported" },
+    { id: "majority_vote", label: "MAJORITY", hint: "at least 2 models agree" },
+    { id: "weighted_vote", label: "WEIGHTED", hint: "over half the panel's weight agrees" },
+  ];
+  const max = Math.max(1, ...items.map((i) => w[i.id] || 0));
+  const cols = items.map((i) => {
+    const n = w[i.id] || 0;
+    return `
+      <div class="wi-col ${active === i.id ? "active" : ""}" title="${escapeHtml(i.hint)}">
+        <div class="wi-head">
+          <span class="wi-label">${i.label}</span>
+          ${active === i.id ? `<span class="wi-active">THIS SCAN</span>` : ""}
         </div>
-    `;
+        <div class="wi-value">${n}</div>
+        <div class="wi-bar"><div class="wi-bar-fill" style="width:${Math.round((n / max) * 100)}%"></div></div>
+        <div class="wi-hint">${escapeHtml(i.hint)}</div>
+      </div>`;
+  }).join("");
+  return `
+    <div class="wi-wrap">
+      <div class="wi-title"><i class="bi bi-sliders me-2"></i>Findings kept, by strategy (same model output, replayed)</div>
+      <div class="wi-grid">${cols}</div>
+    </div>`;
+}
+
+function renderPairwiseOverlap(report) {
+  const models = report.panel;
+  if (models.length < 2 || !report.pairwise) return "";
+  const head = models.map((m) => `<th title="${escapeHtml(m)}"><span>${escapeHtml(formatModelIdForBadge(m))}</span></th>`).join("");
+  const body = models.map((a) => {
+    const cells = models.map((b) => {
+      if (a === b) return `<td class="pw-self">&mdash;</td>`;
+      const v = (report.pairwise[a] || {})[b];
+      const pct = Math.round((v || 0) * 100);
+      return `<td style="background: rgba(44, 140, 127, ${(0.08 + (v || 0) * 0.72).toFixed(2)});"
+                  title="${escapeHtml(a)} vs ${escapeHtml(b)}: ${pct}% of their findings overlap">${pct}%</td>`;
+    }).join("");
+    return `<tr><th title="${escapeHtml(a)}"><span>${escapeHtml(formatModelIdForBadge(a))}</span></th>${cells}</tr>`;
+  }).join("");
+  return `
+    <div class="mt-4">
+      <h6 class="text-uppercase text-muted font-monospace mb-1" style="letter-spacing: 0.1em;">
+        <i class="bi bi-grid-3x3 me-2"></i>Pairwise overlap
+      </h6>
+      <p class="text-muted small mb-3">Share of findings two models have in common (Jaccard). Low numbers mean the pair sees different things.</p>
+      <div class="table-responsive">
+        <table class="pw-table"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table>
+      </div>
+    </div>`;
 }
 
 function formatModelIdForBadge(modelId) {
   if (!modelId) return "";
-  const parts = String(modelId).split(":");
-  return parts[parts.length - 1] || String(modelId);
+  // Drop only the provider prefix: "ollama:gpt-oss:120b-cloud" -> "gpt-oss:120b-cloud".
+  const id = String(modelId);
+  const cut = id.indexOf(":");
+  return (cut >= 0 ? id.slice(cut + 1) : id) || id;
 }
 
 function renderContributingModelsBadges(finding) {
   const models = Array.isArray(finding.contributing_models)
     ? finding.contributing_models.filter(Boolean)
     : [];
-  if (models.length === 0) return "";
+  const agreement = finding.agreement;
+  if (models.length === 0 && !agreement) return "";
   const badges = models
     .map(
       (m) =>
         `<span class="badge bg-surface border border-subtle text-primary font-monospace" title="${escapeHtml(m)}">${escapeHtml(formatModelIdForBadge(m))}</span>`
     )
     .join(" ");
+  let dissentHtml = "";
+  let countLabel = `Confirmed by ${models.length} model${models.length === 1 ? "" : "s"}:`;
+  if (agreement && agreement.panel_size > 1) {
+    countLabel = `Reported by ${agreement.supporters.length} of ${agreement.panel_size} models:`;
+    const dissenters = agreement.dissenters || [];
+    if (dissenters.length > 0) {
+      const dBadges = dissenters
+        .map(
+          (m) =>
+            `<span class="badge bg-surface border border-subtle text-muted font-monospace" title="${escapeHtml(m)}">${escapeHtml(formatModelIdForBadge(m))}</span>`
+        )
+        .join(" ");
+      dissentHtml = `
+        <div class="mt-2 d-flex flex-wrap align-items-center gap-2">
+          <small class="text-muted font-monospace text-uppercase" style="letter-spacing: 0.08em;">
+            <i class="bi bi-slash-circle me-1"></i>Silent:
+          </small>
+          ${dBadges}
+        </div>`;
+    }
+  }
   return `
     <div class="mt-3 d-flex flex-wrap align-items-center gap-2">
       <small class="text-secondary font-monospace text-uppercase" style="letter-spacing: 0.08em;">
-        <i class="bi bi-people-fill me-1"></i>Confirmed by ${models.length} model${models.length === 1 ? "" : "s"}:
+        <i class="bi bi-people-fill me-1"></i>${countLabel}
       </small>
       ${badges}
     </div>
+    ${dissentHtml}
   `;
+}
+
+function renderAgreementBadge(finding) {
+  const a = finding.agreement;
+  if (!a || !(a.panel_size > 1)) return "";
+  const meta = agreementStatusMeta(a.status);
+  return `<span class="dg-status ${meta.cls}" title="${a.supporters.length} of ${a.panel_size} panel models reported this">${a.supporters.length}/${a.panel_size} ${meta.label}</span>`;
 }
 
 async function renderFindingCard(finding) {
@@ -341,6 +506,7 @@ async function renderFindingCard(finding) {
               <span class="severity-badge ${finding.severity}">${finding.severity}</span>
               <span class="badge bg-secondary font-monospace">${escapeHtml(finding.cwe || "CWE-UNKNOWN")}</span>
               ${finding.confidence ? `<span class="badge bg-info font-monospace">${(finding.confidence * 100).toFixed(0)}% CONFIDENCE</span>` : ""}
+              ${renderAgreementBadge(finding)}
             </div>
             <div class="d-flex justify-content-between align-items-center">
                 <h5 class="mb-2 text-uppercase" style="letter-spacing: 0.05em; color: var(--text-main);">

@@ -149,3 +149,6 @@ migrate_db.py
 # Local configuration
 .local/
 *.local.json
+# Local prompt overrides (edited in Settings > Prompts)
+data/prompt_overrides.json
+data/prompt_overrides.json.tmp

@@ -36,3 +36,8 @@ joblib>=1.3.0
 
 # VulBERTa tokenizer support (optional - for VulBERTa model)
 libclang>=16.0.0
+
+# NOTE: The neurosymbolic detectors (Semgrep/Joern/CodeQL, GPTScan, LLMxCPG,
+# IRIS, Vul-RAG) are OPTIONAL and gate themselves off when their tool is absent.
+# Their extra dependencies live in requirements/requirements-detectors.txt.
+# Vul-RAG's BM25 retrieval is pure-Python (no rank_bm25 / spaCy needed).

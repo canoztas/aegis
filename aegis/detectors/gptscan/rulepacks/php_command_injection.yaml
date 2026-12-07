@@ -1,0 +1,48 @@
+id: gptscan-php-command-injection
+cwe: CWE-78
+title: OS Command Injection
+languages: [php]
+severity: critical
+scenario: >
+  The function executes an operating-system command or shell, where part of the
+  command string is built at runtime.
+property: >
+  Does request-controlled input reach a shell/command execution sink (system, exec,
+  shell_exec, passthru, popen, proc_open, backticks) without being escaped via
+  escapeshellarg / escapeshellcmd or restricted to an allowlist?
+function_contain_any:
+  - "system("
+  - "exec("
+  - "shell_exec("
+  - "passthru("
+  - "popen("
+  - "proc_open("
+function_not_contain_any: []
+recommendation: >
+  Avoid passing request input to the shell. If unavoidable, use escapeshellarg on
+  every argument and prefer array-form process APIs over a shell string.
+semgrep:
+  rules:
+    - id: gptscan-php-cmdi-confirm
+      languages: [php]
+      severity: ERROR
+      mode: taint
+      message: Tainted request input reaches an OS command sink
+      metadata:
+        cwe: ["CWE-78: OS Command Injection"]
+        confidence: MEDIUM
+      pattern-sources:
+        - pattern: $_GET
+        - pattern: $_POST
+        - pattern: $_REQUEST
+        - pattern: $_COOKIE
+      pattern-sinks:
+        - pattern: system(...)
+        - pattern: exec(...)
+        - pattern: shell_exec(...)
+        - pattern: passthru(...)
+        - pattern: popen(...)
+        - pattern: proc_open(...)
+      pattern-sanitizers:
+        - pattern: escapeshellarg(...)
+        - pattern: escapeshellcmd(...)

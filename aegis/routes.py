@@ -166,8 +166,17 @@ def scan_progress(scan_id: str) -> str:
 
 @main_bp.route("/settings")
 def settings_page() -> str:
-    """Settings and credentials management page."""
-    return redirect(url_for("main.models_page"))
+    """Settings page: editor for the prompts Aegis sends to LLMs.
+
+    Credentials and model registration are managed on the Models page.
+    """
+    return render_template("app_settings.html")
+
+
+@main_bp.route("/prompts")
+def prompts_page() -> Any:
+    """Shortcut to the prompt editor in Settings."""
+    return redirect(url_for("main.settings_page"))
 
 
 # API Routes
@@ -198,17 +207,31 @@ def create_scan() -> Any:
         pass1_models = [m.strip() for m in pass1_models if m.strip()]
         pass2_models = [m.strip() for m in pass2_models if m.strip()]
 
-        cascade_config = {
-            "pass1_models": pass1_models,
-            "pass2_models": pass2_models,
-            "pass1_strategy": data.get("pass1_strategy", "union"),
-            "pass2_strategy": data.get("pass2_strategy", "union"),
-            "pass1_judge_model_id": data.get("pass1_judge_model_id"),
-            "pass2_judge_model_id": data.get("pass2_judge_model_id"),
-            "min_severity": data.get("min_severity", "low"),
-            "min_confidence": float(data.get("min_confidence", "0.0")),
-            "flag_any_finding": data.get("flag_any_finding", "true").lower() == "true",
-        }
+        # Cost-default: if the caller selected cascade but didn't specify pass
+        # models, auto-build "symbolic filter -> LLM escalation" from the
+        # registered/enabled detectors (semgrep/joern/codeql -> LLM detectors).
+        if not pass1_models and not pass2_models:
+            from aegis.consensus.cascade_presets import build_cost_default_cascade_from_registry
+            auto = build_cost_default_cascade_from_registry(
+                NewModelRegistry(),
+                pass2_judge_model_id=data.get("pass2_judge_model_id") or judge_model_id,
+            )
+            if auto:
+                cascade_config = auto
+                debug_scan_log("[scan-debug] cascade auto-built cost-default from registry")
+
+        if cascade_config is None:
+            cascade_config = {
+                "pass1_models": pass1_models,
+                "pass2_models": pass2_models,
+                "pass1_strategy": data.get("pass1_strategy", "union"),
+                "pass2_strategy": data.get("pass2_strategy", "union"),
+                "pass1_judge_model_id": data.get("pass1_judge_model_id"),
+                "pass2_judge_model_id": data.get("pass2_judge_model_id"),
+                "min_severity": data.get("min_severity", "low"),
+                "min_confidence": float(data.get("min_confidence", "0.0")),
+                "flag_any_finding": data.get("flag_any_finding", "true").lower() == "true",
+            }
 
     filepath = None
     try:
@@ -290,7 +313,10 @@ def create_scan() -> Any:
             for model_id in model_ids:
                 model_id_clean = model_id.strip()
                 model = registry.get_model(model_id_clean)
-                if model:
+                # Enforce status here too: an explicitly-selected model_id must
+                # not run if it has been disabled (execution is also gated in
+                # ScanService, but reject it up front for a clear error).
+                if model and str(getattr(model, "status", "") or "").lower() != "disabled":
                     valid_model_ids.append(model.model_id)  # Use the actual ID from registry
 
             if not valid_model_ids:
@@ -657,55 +683,116 @@ def clear_all_scans() -> Any:
     })
 
 
+def _load_scan_result(scan_id: str):
+    """Return the ScanResult for a scan from the in-memory cache or the database.
+
+    Exports and the results API all go through here, so a scan stays viewable
+    and exportable after a server restart (when the cache is empty).
+    """
+    if scan_id in _scan_results:
+        return _scan_results[scan_id]
+
+    if not _use_v2:
+        return None
+
+    scan_repo, finding_repo = get_v2_repositories()
+    try:
+        scan_data = scan_repo.get_by_scan_id(scan_id)
+        if not scan_data:
+            return None
+
+        consensus_findings = finding_repo.get_consensus_findings(scan_id)
+
+        all_findings = finding_repo.get_all_findings(scan_id, include_consensus=False)
+        per_model_findings: Dict[str, List[Finding]] = {}
+        for finding_dict in all_findings:
+            model_id = finding_dict.get('model_id')
+            if model_id:
+                per_model_findings.setdefault(model_id, []).append(Finding.from_dict(finding_dict))
+
+        pipeline_config = scan_data.get("pipeline_config") or {}
+        scan_result = ScanResult(
+            scan_id=scan_id,
+            consensus_findings=consensus_findings,
+            per_model_findings=per_model_findings,
+            scan_metadata={
+                "status": scan_data.get("status"),
+                "consensus_strategy": scan_data.get("consensus_strategy"),
+                "models": list(pipeline_config.get("models") or []),
+                "total_files": scan_data.get("total_files", 0),
+                "started_at": scan_data.get("started_at"),
+                "completed_at": scan_data.get("completed_at"),
+            }
+        )
+
+        # Cache it for future requests
+        _scan_results[scan_id] = scan_result
+        _scan_results_ts[scan_id] = time.time()
+        return scan_result
+    except Exception as e:
+        print(f"Warning: Failed to load scan from database: {e}")
+        return None
+
+
+def _scan_agreement(scan_result: ScanResult) -> Dict[str, Any]:
+    """Disagreement report for a scan (which models backed which finding)."""
+    from aegis.consensus.agreement import compute_agreement
+
+    metadata = scan_result.scan_metadata or {}
+    panel = metadata.get("models") or []
+    try:
+        # Same weights the weighted_vote strategy uses at scan time.
+        weights = NewModelRegistry().get_weights(
+            list(panel) + list(scan_result.per_model_findings.keys())
+        )
+    except Exception:
+        weights = {}
+    report = compute_agreement(
+        scan_result.per_model_findings,
+        scan_result.consensus_findings,
+        panel=panel,
+        weights=weights,
+    )
+    strategy = metadata.get("effective_strategy") or metadata.get("strategy")         or metadata.get("consensus_strategy")
+    report["strategy"] = strategy
+    if strategy == "cascade":
+        # Pass-2 models only see what pass 1 flagged, so their silence on
+        # other files is "not asked", not "disagreed".
+        report["note"] = (
+            "Cascade scan: pass-2 models only analysed files flagged in pass 1, "
+            "so dissent counts for them are an upper bound."
+        )
+    return report
+
+
 @main_bp.route("/api/scan/<scan_id>", methods=["GET"])
 def get_scan(scan_id: str) -> Any:
-    """Get scan results."""
-    # First try in-memory cache
-    if scan_id in _scan_results:
-        return jsonify(_scan_results[scan_id].to_dict())
+    """Get scan results, with per-finding agreement data."""
+    scan_result = _load_scan_result(scan_id)
+    if scan_result is None:
+        return jsonify({"error": "Scan not found"}), 404
 
-    # V2: Try database
-    if _use_v2:
-        scan_repo, finding_repo = get_v2_repositories()
-        try:
-            scan_data = scan_repo.get_by_scan_id(scan_id)
-            if scan_data:
-                # Reconstruct ScanResult from database
-                consensus_findings = finding_repo.get_consensus_findings(scan_id)
+    payload = scan_result.to_dict()
+    try:
+        from aegis.consensus.agreement import annotate_consensus
 
-                # Get per-model findings
-                from aegis.data_models import Finding
-                all_findings = finding_repo.get_all_findings(scan_id, include_consensus=False)
-                per_model_findings = {}
-                for finding_dict in all_findings:
-                    model_id = finding_dict.get('model_id')
-                    if model_id and model_id not in per_model_findings:
-                        per_model_findings[model_id] = []
-                    if model_id:
-                        per_model_findings[model_id].append(Finding.from_dict(finding_dict))
+        report = _scan_agreement(scan_result)
+        payload["consensus_findings"] = annotate_consensus(
+            scan_result.consensus_findings, report
+        )
+        payload["agreement"] = report
+    except Exception as e:  # analytics must never break the results page
+        current_app.logger.warning(f"agreement analytics failed for {scan_id}: {e}")
+    return jsonify(payload)
 
-                scan_result = ScanResult(
-                    scan_id=scan_id,
-                    consensus_findings=consensus_findings,
-                    per_model_findings=per_model_findings,
-                    scan_metadata={
-                        "status": scan_data.get("status"),
-                        "consensus_strategy": scan_data.get("consensus_strategy"),
-                        "total_files": scan_data.get("total_files", 0),
-                        "started_at": scan_data.get("started_at"),
-                        "completed_at": scan_data.get("completed_at"),
-                    }
-                )
 
-                # Cache it for future requests
-                _scan_results[scan_id] = scan_result
-                _scan_results_ts[scan_id] = time.time()
-
-                return jsonify(scan_result.to_dict())
-        except Exception as e:
-            print(f"Warning: Failed to load scan from database: {e}")
-
-    return jsonify({"error": "Scan not found"}), 404
+@main_bp.route("/api/scan/<scan_id>/agreement", methods=["GET"])
+def get_scan_agreement(scan_id: str) -> Any:
+    """Disagreement analytics only: clusters, supporters/dissenters, pairwise overlap."""
+    scan_result = _load_scan_result(scan_id)
+    if scan_result is None:
+        return jsonify({"error": "Scan not found"}), 404
+    return jsonify(_scan_agreement(scan_result))
 
 
 @main_bp.route("/api/scan/<scan_id>/stream", methods=["GET"])
@@ -833,11 +920,15 @@ def get_scan_file(scan_id: str, file_path: str) -> Any:
 @main_bp.route("/api/scan/<scan_id>/sarif", methods=["GET"])
 def get_scan_sarif(scan_id: str) -> Any:
     """Get scan results as SARIF."""
-    if scan_id not in _scan_results:
+    scan_result = _load_scan_result(scan_id)
+    if scan_result is None:
         return jsonify({"error": "Scan not found"}), 404
-    
-    scan_result = _scan_results[scan_id]
-    sarif = export_sarif(scan_result)
+
+    try:
+        agreement = _scan_agreement(scan_result)
+    except Exception:
+        agreement = None
+    sarif = export_sarif(scan_result, agreement=agreement)
     
     return Response(
         json.dumps(sarif, indent=2),
@@ -849,11 +940,10 @@ def get_scan_sarif(scan_id: str) -> Any:
 @main_bp.route("/api/scan/<scan_id>/csv", methods=["GET"])
 def get_scan_csv(scan_id: str) -> Any:
     """Get scan results as CSV."""
-    if scan_id not in _scan_results:
+    scan_result = _load_scan_result(scan_id)
+    if scan_result is None:
         return jsonify({"error": "Scan not found"}), 404
-    
-    scan_result = _scan_results[scan_id]
-    
+
     # Create temporary CSV
     import tempfile
     with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".csv") as f:

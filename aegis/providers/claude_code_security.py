@@ -64,7 +64,13 @@ FINDINGS_JSON_SCHEMA = json.dumps({
 # ---------------------------------------------------------------------------
 
 SECURITY_SYSTEM_PROMPT = """\
-You are a security vulnerability analyzer. Your ONLY output format is JSON.
+You are a senior application security engineer auditing code. Your ONLY output format is JSON.
+
+METHOD:
+- Trace attacker-controlled input from where it enters to where it is used, and report an issue only when nothing on that path makes it safe.
+- When a guard lives in another file (a decorator, a helper, a base class, configuration) and you have tools to read files, open it and check what it really does before deciding. Access-control bugs usually sit in the gap between two files.
+- Code that only looks dangerous (parameterized queries, constant templates, argument-list subprocess calls, contained paths) is not a finding.
+- Set confidence by how much of the path you verified: high when you saw it end to end, lower when part of it is assumed.
 
 STRICT RULES:
 - Return ONLY a JSON object matching the required schema.
@@ -196,6 +202,16 @@ class ClaudeCodeSecurityProvider:
     # Internals
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _system_prompt() -> str:
+        """System prompt for the CLI run (editable via the prompt store)."""
+        try:
+            from aegis.prompt_store import get_prompt
+
+            return get_prompt("agentic.system")
+        except Exception:
+            return SECURITY_SYSTEM_PROMPT
+
     def _build_cli_args(self) -> List[str]:
         """Assemble the ``claude`` command-line invocation (without prompt).
 
@@ -216,7 +232,7 @@ class ClaudeCodeSecurityProvider:
             "--output-format", "json",
             "--model", self.model_name,
             "--max-turns", str(self.max_turns),
-            "--system-prompt", SECURITY_SYSTEM_PROMPT,
+            "--system-prompt", self._system_prompt(),
             "--json-schema", FINDINGS_JSON_SCHEMA,
         ]
 

@@ -1,0 +1,33 @@
+# Aegis neurosymbolic detector extras (OPTIONAL)
+# Install only if you want the symbolic/LLM detectors. Each detector gates itself
+# off gracefully when its tool is missing, so the framework runs without these.
+#
+# EASIEST: let Aegis fetch the symbolic engines for you (Semgrep + Joern + CodeQL):
+#   python -m aegis.provisioning install --all      # or: POST /api/tools/install
+#   python -m aegis.provisioning status
+# It installs into a local tools cache and the detectors auto-discover them.
+#
+# Or install the Python bits manually:
+#   pip install -r requirements/requirements-detectors.txt
+#
+# Enable a detector at runtime with its flag, e.g. AEGIS_ENABLE_SEMGREP=1.
+
+# --- Semgrep (Semgrep backend, GPTScan static confirmation, IRIS-PHP fallback,
+#     and the raw-Semgrep baseline in the eval harness). Pure pip install.
+semgrep>=1.60.0
+
+# --- Vul-RAG retrieval uses Aegis's built-in pure-Python BM25 — NO extra deps.
+#     (rank_bm25 / spaCy are intentionally NOT required.)
+
+# --- Eval harness dataset loaders (PrimeVul / PairVul / CWE-Bench-Java).
+#     Only needed if YOU run benchmarks; imported lazily so it is not required
+#     to import aegis.eval.
+datasets>=2.14.0
+
+# =============================================================================
+# External CLIs — NOT pip packages. Install separately and point the matching
+# env var at the binary (they are availability-gated):
+#   Joern   https://github.com/joernio/joern (needs a JVM)  -> AEGIS_JOERN_PATH
+#   CodeQL  https://github.com/github/codeql-cli-binaries    -> AEGIS_CODEQL_PATH
+#   Semgrep also ships a standalone binary                   -> AEGIS_SEMGREP_PATH
+# =============================================================================

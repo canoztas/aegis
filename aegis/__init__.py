@@ -4,6 +4,8 @@ from werkzeug.exceptions import HTTPException
 from aegis.routes import main_bp, init_scan_worker
 from aegis.api.routes_models import models_bp
 from aegis.api.routes_credentials import bp as credentials_bp
+from aegis.api.routes_tools import tools_bp
+from aegis.api.routes_prompts import prompts_bp
 from aegis.config import Config
 
 
@@ -57,6 +59,8 @@ def create_app() -> Flask:
     app.register_blueprint(main_bp)
     app.register_blueprint(models_bp)  # Model management API
     app.register_blueprint(credentials_bp)  # Credential management API
+    app.register_blueprint(tools_bp)  # Symbolic-engine provisioning API
+    app.register_blueprint(prompts_bp)  # Editable LLM prompts API
     init_scan_worker(app)
 
     return app

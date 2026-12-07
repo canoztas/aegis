@@ -123,6 +123,16 @@ def initialize_database(silent: bool = False) -> bool:
         except Exception as e:
             log(f"  Warning: Could not load YAML config: {e}")
 
+        # Register the neurosymbolic detectors + symbolic engines (flag-gated,
+        # default OFF). Without this they exist in code but are never selectable.
+        try:
+            from aegis.detectors.bootstrap import register_builtin_detectors
+
+            detector_ids = register_builtin_detectors()
+            log(f"  Detectors registered (flag-gated, default off): {len(detector_ids)}")
+        except Exception as e:
+            log(f"  Warning: Could not register built-in detectors: {e}")
+
         log("Database initialization complete!")
         return True
 

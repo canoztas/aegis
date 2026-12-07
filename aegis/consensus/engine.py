@@ -10,6 +10,10 @@ from aegis.prompt_builder import PromptBuilder
 # unrelated.
 _LINE_OVERLAP_SLACK = 5
 
+# Largest source file (in characters) sent to the judge alongside the
+# candidates. Bigger files are judged from the candidate descriptions alone.
+_JUDGE_MAX_SOURCE_CHARS = 60_000
+
 # Valid consensus strategies including the new cascade strategy
 CONSENSUS_STRATEGIES = ["union", "majority_vote", "weighted_vote", "judge", "cascade"]
 
@@ -120,10 +124,15 @@ class ConsensusEngine:
         request_params: Dict[str, Any],
     ) -> List[Finding]:
         """Judge strategy: use a judge model to merge findings."""
-        # Collect all findings
+        # Collect all findings, remembering which model reported each so the
+        # judge can see who is behind a candidate.
         all_findings = []
+        reported_by: Dict[int, str] = {}
         for response in responses:
-            all_findings.extend(response.findings)
+            for finding in response.findings:
+                all_findings.append(finding)
+                reported_by[id(finding)] = response.model_id
+        source_files: Dict[str, str] = request_params.get("source_files") or {}
 
         if not all_findings:
             return []
@@ -162,6 +171,13 @@ class ConsensusEngine:
                 "file_path": file_path,
                 "findings_json": json.dumps(candidate_data, indent=2),
             }
+            # Let the judge check candidates against the code, not just
+            # against each other's descriptions.
+            source = source_files.get(file_path)
+            if source and len(source) <= _JUDGE_MAX_SOURCE_CHARS:
+                from aegis.prompt_store import number_lines
+
+                context["code"] = "```\n" + number_lines(source) + "\n```"
             result = asyncio.run(runtime.run("", context, role=ModelRole.JUDGE))
             return [_candidate_to_finding(c) for c in result.findings]
 
@@ -169,7 +185,12 @@ class ConsensusEngine:
 
         for file_path, findings in findings_by_file.items():
             # Convert findings to dict for judge
-            candidate_data = [f.to_dict() for f in findings]
+            candidate_data = []
+            for idx, f in enumerate(findings, 1):
+                item = {"id": f"finding_{idx}", **f.to_dict()}
+                item.pop("contributing_models", None)
+                item["reported_by"] = [reported_by[id(f)]] if id(f) in reported_by else []
+                candidate_data.append(item)
 
             # Build judge prompt
             language = request_params.get("language", "unknown")

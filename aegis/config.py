@@ -26,6 +26,13 @@ class Config:
         _PROJECT_ROOT / "models_cache"
     )
 
+    # --- External symbolic-analysis binaries (Semgrep/Joern/CodeQL) ----------
+    # Paths default to the binary name on PATH. Each detector is additionally
+    # gated by its own AEGIS_ENABLE_<DETECTOR> flag (see aegis/detectors/flags.py).
+    SEMGREP_PATH: str = os.environ.get("AEGIS_SEMGREP_PATH") or "semgrep"
+    JOERN_PATH: str = os.environ.get("AEGIS_JOERN_PATH") or "joern"
+    CODEQL_PATH: str = os.environ.get("AEGIS_CODEQL_PATH") or "codeql"
+
     @staticmethod
     def init_app(app: Any) -> None:
         os.makedirs(Config.UPLOAD_FOLDER, exist_ok=True)

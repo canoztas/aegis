@@ -1,0 +1,63 @@
+{
+  "description": "Scan scenarios for the live demo. 'panel' and 'judge' are lists of case-insensitive substrings matched against each registered model's id, name and type; '*' means every registered model. Run with scripts/run_demo_scenarios.py.",
+  "scenarios": [
+    {
+      "id": "panel-split",
+      "title": "Where the panel splits",
+      "target": "demo-target",
+      "strategy": "union",
+      "panel": ["*"],
+      "story": "Full panel, keep everything. Open the Disagreement tab: each real bug sits next to a safe look-alike, so the board shows which models fall for the decoys."
+    },
+    {
+      "id": "judge",
+      "title": "A judge that reads the code",
+      "target": "demo-target",
+      "strategy": "judge",
+      "panel": ["*"],
+      "judge": ["claude", "qwen3-coder", "qwen2.5-coder"],
+      "story": "Same target, one model adjudicates every candidate against the source. Compare its decoy count with scenario panel-split, then edit the judge prompt in Settings and re-run."
+    },
+    {
+      "id": "patch-review",
+      "title": "Did the patch fix it?",
+      "target": "demo-scenarios/patch-review",
+      "strategy": "majority_vote",
+      "panel": ["*"],
+      "story": "One service before and after a security release. Four fixes shipped; two hold and two are incomplete. A good panel reports four bugs in v1 and exactly two in v2."
+    },
+    {
+      "id": "native",
+      "title": "Native code, the classifiers' home turf",
+      "target": "demo-scenarios/iot-gateway",
+      "strategy": "union",
+      "panel": ["*"],
+      "story": "C gateway daemon: six memory-safety and injection bugs, seven safe twins. This is the language the HF classifiers were trained on; compare them with the LLMs here and on the Python target."
+    },
+    {
+      "id": "cascade",
+      "title": "Cheap first, expensive only where needed",
+      "target": "demo-scenarios/iot-gateway",
+      "strategy": "cascade",
+      "panel": ["*"],
+      "story": "Same C target with CASCADE: fast models triage, the deep models only see what was flagged. Compare wall time and recall with scenario native."
+    },
+    {
+      "id": "polyglot",
+      "title": "Another stack: Node.js",
+      "target": "demo-scenarios/node-api",
+      "strategy": "majority_vote",
+      "panel": ["*"],
+      "story": "Express API with NoSQL injection, unverified JWTs, eval, XSS and prototype pollution, each beside a safe twin."
+    },
+    {
+      "id": "air-gapped",
+      "title": "Nothing leaves the laptop",
+      "target": "demo-target",
+      "strategy": "majority_vote",
+      "panel": ["ollama", "huggingface", "hf", "sklearn", "ml:"],
+      "exclude": ["cloud", "claude", "openai", "gemini", "anthropic"],
+      "story": "Turn Wi-Fi off first. Local models only; the scan still completes."
+    }
+  ]
+}

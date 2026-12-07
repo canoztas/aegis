@@ -1,0 +1,44 @@
+id: gptscan-c-command-injection
+cwe: CWE-78
+title: OS Command Injection (C)
+languages: [c, cpp]
+severity: critical
+scenario: >
+  The function builds and executes an operating-system command/shell in C, where
+  part of the command comes from the environment or program input.
+property: >
+  Does externally-controlled input (getenv, argv, scanf/fgets/read) reach a
+  command execution sink (system, popen, execl/execlp/execvp) without validation
+  or an allowlist?
+function_contain_any:
+  - "system("
+  - "popen("
+  - "execl"
+  - "execvp"
+  - "execlp"
+function_not_contain_any: []
+recommendation: >
+  Avoid system/popen with external input; use execve with a fixed argument vector
+  and validate/allowlist any external values.
+semgrep:
+  rules:
+    - id: gptscan-c-cmdi-confirm
+      languages: [c, cpp]
+      severity: ERROR
+      mode: taint
+      message: Externally-controlled input reaches an OS command sink
+      metadata:
+        cwe: ["CWE-78: OS Command Injection"]
+        confidence: MEDIUM
+      pattern-sources:
+        - pattern: getenv(...)
+        - pattern: scanf(...)
+        - pattern: fgets(...)
+        - pattern: fscanf(...)
+      pattern-sinks:
+        - pattern: system(...)
+        - pattern: popen(...)
+        - pattern: execl(...)
+        - pattern: execlp(...)
+        - pattern: execvp(...)
+      pattern-sanitizers: []

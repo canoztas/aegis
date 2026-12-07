@@ -43,6 +43,12 @@ class ModelRuntime:
         parser_id = model.parser_id
         if not parser_id and model.model_type == ModelType.TOOL_ML:
             parser_id = "tool_result"
+        # Route the JUDGE role to the citation/guard-gated parser by default so
+        # the adjudicator only emits findings with a file:line + guard argument.
+        if not parser_id:
+            role_values = {getattr(r, "value", r) for r in (model.roles or [])}
+            if "judge" in role_values:
+                parser_id = "judge_gated"
         self.parser = get_parser(parser_id or "json_schema", parser_cfg)
         self.runners: Dict[ModelRole, Any] = {}
         self.keep_alive_seconds = self.runtime_spec.keep_alive_seconds

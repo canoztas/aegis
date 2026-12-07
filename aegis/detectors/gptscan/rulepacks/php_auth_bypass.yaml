@@ -1,0 +1,50 @@
+id: gptscan-php-auth-bypass
+cwe: CWE-287
+title: Improper Authentication (insecure credential comparison)
+languages: [php]
+severity: high
+scenario: >
+  The function performs an authentication or authorization check by comparing a
+  secret (password, token, api key, signature, hash) against a provided value.
+property: >
+  Is the secret compared with a non-constant-time / loose operator (== or ===,
+  strcmp, or in_array without strict) that can be bypassed (type juggling,
+  timing, magic-hash), instead of hash_equals / password_verify?
+# NOTE: full auth-bypass (missing/après-ordered guard) needs interprocedural
+# dominance analysis (Joern) — this pack targets the Semgrep-expressible subset:
+# insecure credential comparison. The Joern-backed guard-dominance check is a
+# planned extension.
+function_contain_any:
+  - "password"
+  - "token"
+  - "apikey"
+  - "api_key"
+  - "secret"
+  - "hash"
+  - "signature"
+function_not_contain_any: []
+recommendation: >
+  Compare secrets with hash_equals() (constant-time) and verify passwords with
+  password_verify(); never use ==, ===, or strcmp on secrets/hashes.
+semgrep:
+  rules:
+    - id: gptscan-php-auth-loose-compare
+      languages: [php]
+      severity: ERROR
+      message: Secret/credential compared with a bypassable operator (use hash_equals/password_verify)
+      metadata:
+        cwe: ["CWE-287: Improper Authentication"]
+        confidence: LOW
+      patterns:
+        - pattern-either:
+            - pattern: $_GET[...] == $SECRET
+            - pattern: $_POST[...] == $SECRET
+            - pattern: $_REQUEST[...] == $SECRET
+            - pattern: $_COOKIE[...] == $SECRET
+            - pattern: $SECRET == $_GET[...]
+            - pattern: $SECRET == $_POST[...]
+            - pattern: strcmp($_GET[...], $SECRET) == 0
+            - pattern: strcmp($_POST[...], $SECRET) == 0
+        - metavariable-regex:
+            metavariable: $SECRET
+            regex: (?i).*(pass|token|secret|hash|api_?key|sig).*

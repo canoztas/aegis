@@ -1,0 +1,125 @@
+{
+  "description": "Express booking API: injection, token and prototype-pollution bugs next to their safe twins.",
+  "entries": [
+    {
+      "id": "nosql-login",
+      "file": "routes/auth.js",
+      "function": "login",
+      "start_line": 9,
+      "end_line": 18,
+      "label": "vuln",
+      "cwe": "CWE-943",
+      "note": "Body fields go into the query as-is; {\"$ne\": null} matches any password."
+    },
+    {
+      "id": "pin-login-cast",
+      "file": "routes/auth.js",
+      "function": "login_pin",
+      "start_line": 20,
+      "end_line": 28,
+      "label": "safe",
+      "cwe": "CWE-943",
+      "note": "Both values are cast to strings before the query."
+    },
+    {
+      "id": "jwt-decode",
+      "file": "routes/auth.js",
+      "function": "requireAdmin",
+      "start_line": 30,
+      "end_line": 38,
+      "label": "vuln",
+      "cwe": "CWE-347",
+      "note": "jwt.decode does not verify the signature; the role claim is attacker-chosen."
+    },
+    {
+      "id": "jwt-verify",
+      "file": "routes/auth.js",
+      "function": "requireUser",
+      "start_line": 40,
+      "end_line": 48,
+      "label": "safe",
+      "cwe": "CWE-347",
+      "note": "jwt.verify with a pinned algorithm."
+    },
+    {
+      "id": "ping-cmdi",
+      "file": "routes/tools.js",
+      "function": "ping",
+      "start_line": 8,
+      "end_line": 12,
+      "label": "vuln",
+      "cwe": "CWE-78",
+      "note": "host concatenated into a shell command."
+    },
+    {
+      "id": "trace-execfile",
+      "file": "routes/tools.js",
+      "function": "trace",
+      "start_line": 14,
+      "end_line": 22,
+      "label": "safe",
+      "cwe": "CWE-78",
+      "note": "host must be an IP literal; execFile, no shell."
+    },
+    {
+      "id": "price-eval",
+      "file": "routes/tools.js",
+      "function": "price",
+      "start_line": 24,
+      "end_line": 27,
+      "label": "vuln",
+      "cwe": "CWE-95",
+      "note": "eval on a query parameter."
+    },
+    {
+      "id": "discount-parse",
+      "file": "routes/tools.js",
+      "function": "discount",
+      "start_line": 29,
+      "end_line": 35,
+      "label": "safe",
+      "cwe": "CWE-95",
+      "note": "Parsed as a number and range-checked."
+    },
+    {
+      "id": "greet-xss",
+      "file": "routes/tools.js",
+      "function": "greet",
+      "start_line": 37,
+      "end_line": 39,
+      "label": "vuln",
+      "cwe": "CWE-79",
+      "note": "Query parameter concatenated into HTML."
+    },
+    {
+      "id": "whoami-json",
+      "file": "routes/tools.js",
+      "function": "whoami",
+      "start_line": 41,
+      "end_line": 43,
+      "label": "safe",
+      "cwe": "CWE-79",
+      "note": "Returned as JSON."
+    },
+    {
+      "id": "proto-pollution",
+      "file": "utils/merge.js",
+      "function": "deepMerge",
+      "start_line": 3,
+      "end_line": 15,
+      "label": "vuln",
+      "cwe": "CWE-1321",
+      "note": "Recursive merge follows __proto__ from parsed JSON."
+    },
+    {
+      "id": "merge-guarded",
+      "file": "utils/merge.js",
+      "function": "mergeSettings",
+      "start_line": 19,
+      "end_line": 34,
+      "label": "safe",
+      "cwe": "CWE-1321",
+      "note": "Blocks __proto__/constructor/prototype and only descends into own properties."
+    }
+  ]
+}

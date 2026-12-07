@@ -106,6 +106,14 @@ class ModelRegistry:
         roles_json = json.dumps([r.value if isinstance(r, ModelRole) else r for r in roles])
         config_json = json.dumps(settings)
 
+        # Accept either enums or their string values so a ModelRecord fetched
+        # from the DB (pydantic use_enum_values -> strings) can be re-registered
+        # without an AttributeError on ``.value``.
+        model_type_value = model_type.value if isinstance(model_type, ModelType) else str(model_type)
+        first_role = None
+        if roles:
+            first_role = roles[0].value if isinstance(roles[0], ModelRole) else str(roles[0])
+
         with self.db.get_connection() as conn:
             cursor = conn.cursor()
 
@@ -154,7 +162,7 @@ class ModelRegistry:
                     WHERE model_id = ?
                     """,
                     (
-                        model_type.value,
+                        model_type_value,
                         provider_db_id,
                         model_name,
                         display_name,
@@ -163,7 +171,7 @@ class ModelRegistry:
                         config_json,
                         status.value,
                         availability.value,
-                        roles[0].value if roles else None,
+                        first_role,
                         model_id,
                     ),
                 )
@@ -183,13 +191,13 @@ class ModelRegistry:
                         model_id,
                         model_name,
                         display_name,
-                        model_type.value,
+                        model_type_value,
                         roles_json,
                         parser_id,
                         config_json,
                         status.value,
                         availability.value,
-                        roles[0].value if roles else None,
+                        first_role,
                     ),
                 )
                 record_id = cursor.lastrowid
@@ -298,6 +306,56 @@ class ModelRegistry:
         """
         models = self.get_models_for_role(role, enabled_only=True)
         return models[0] if models else None
+
+    def get_weights(self, model_ids: Optional[Iterable[str]] = None) -> Dict[str, float]:
+        """Return ``{model_id: weight}`` from the ``models.weight`` column.
+
+        Consumed by the ``weighted_vote`` consensus strategy, which otherwise
+        treats every model as weight 1.0 (the DB/YAML weight was never threaded
+        into ConsensusEngine.merge). Missing/NULL weights default to 1.0. If the
+        ``weight`` column is absent (older schema), returns an empty dict so
+        callers fall back to uniform weighting.
+
+        Args:
+            model_ids: Optional subset of model IDs to fetch; None = all models.
+
+        Returns:
+            Mapping of model_id -> float weight (only for models that exist).
+        """
+        weights: Dict[str, float] = {}
+        try:
+            with self.db.get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute("PRAGMA table_info(models)")
+                columns = {row["name"] for row in cursor.fetchall()}
+                has_weight = "weight" in columns
+                select_cols = "model_id, config_json" + (", weight" if has_weight else "")
+                cursor.execute(f"SELECT {select_cols} FROM models")
+                rows = cursor.fetchall()
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.warning(f"Failed to load model weights: {exc}")
+            return {}
+
+        wanted = {m.strip() for m in model_ids} if model_ids is not None else None
+        for row in rows:
+            mid = row["model_id"]
+            key = mid.strip() if isinstance(mid, str) else mid
+            if wanted is not None and key not in wanted:
+                continue
+            # settings['weight'] (config_json) wins if explicitly set by a
+            # detector registration; else fall back to the dedicated column
+            # (populated by the YAML bootstrap path); else uniform 1.0.
+            settings_weight = None
+            cfg = row["config_json"] if "config_json" in row.keys() else None
+            if cfg:
+                try:
+                    settings_weight = json.loads(cfg).get("weight")
+                except (json.JSONDecodeError, AttributeError):
+                    settings_weight = None
+            column_weight = row["weight"] if has_weight else None
+            chosen = settings_weight if settings_weight is not None else column_weight
+            weights[key] = float(chosen) if chosen is not None else 1.0
+        return weights
 
     def update_status(self, model_id: str, status: ModelStatus) -> bool:
         """Update the status of a model."""

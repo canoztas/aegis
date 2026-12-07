@@ -1,0 +1,51 @@
+id: gptscan-php-sqli
+cwe: CWE-89
+title: SQL Injection
+languages: [php]
+severity: high
+scenario: >
+  The function builds and executes a database query (SELECT/INSERT/UPDATE/DELETE)
+  where part of the query string is assembled at runtime.
+property: >
+  Does request-controlled input (e.g. $_GET / $_POST / $_REQUEST / $_COOKIE) reach
+  the SQL query execution without first being parameterized via a prepared statement
+  or escaped/cast to a safe type?
+# Cheap keyword pre-filter: a file must mention a SQL execution sink to be a candidate.
+function_contain_any:
+  - "mysqli_query"
+  - "->query("
+  - "->exec("
+  - "pg_query"
+  - "mysql_query"
+  - "$wpdb"
+function_not_contain_any: []
+recommendation: >
+  Use parameterized queries / prepared statements (PDO::prepare with bound params,
+  or mysqli prepared statements). Never concatenate request input into SQL.
+# Static confirmation (Semgrep taint mode): request source -> SQL sink, minus sanitizers.
+semgrep:
+  rules:
+    - id: gptscan-php-sqli-confirm
+      languages: [php]
+      severity: ERROR
+      mode: taint
+      message: Tainted request input reaches an SQL sink without parameterization
+      metadata:
+        cwe: ["CWE-89: SQL Injection"]
+        confidence: MEDIUM
+      pattern-sources:
+        - pattern: $_GET
+        - pattern: $_POST
+        - pattern: $_REQUEST
+        - pattern: $_COOKIE
+      pattern-sinks:
+        - pattern: mysqli_query(...)
+        - pattern: mysql_query(...)
+        - pattern: pg_query(...)
+        - pattern: $OBJ->query(...)
+        - pattern: $OBJ->exec(...)
+      pattern-sanitizers:
+        - pattern: mysqli_real_escape_string(...)
+        - pattern: $OBJ->prepare(...)
+        - pattern: intval(...)
+        - pattern: (int)$X

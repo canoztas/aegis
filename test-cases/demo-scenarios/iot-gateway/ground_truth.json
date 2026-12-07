@@ -1,0 +1,135 @@
+{
+  "description": "C gateway daemon: memory-safety and injection bugs next to their safe twins.",
+  "entries": [
+    {
+      "id": "frame-overflow",
+      "file": "proto.c",
+      "function": "parse_frame",
+      "start_line": 21,
+      "end_line": 30,
+      "label": "vuln",
+      "cwe": "CWE-787",
+      "note": "Declared length is copied without checking it against the 512-byte payload or the received length."
+    },
+    {
+      "id": "frame-checked",
+      "file": "proto.c",
+      "function": "parse_mgmt_frame",
+      "start_line": 33,
+      "end_line": 48,
+      "label": "safe",
+      "cwe": "CWE-787",
+      "note": "Length is checked against both the buffer and the received bytes."
+    },
+    {
+      "id": "routes-int-overflow",
+      "file": "proto.c",
+      "function": "alloc_routes",
+      "start_line": 51,
+      "end_line": 63,
+      "label": "vuln",
+      "cwe": "CWE-190",
+      "note": "count * 4 wraps in 32 bits; the loop then writes count entries past a short allocation."
+    },
+    {
+      "id": "neighbours-bounded",
+      "file": "proto.c",
+      "function": "alloc_neighbours",
+      "start_line": 66,
+      "end_line": 72,
+      "label": "safe",
+      "cwe": "CWE-190",
+      "note": "count is capped and calloc checks the multiplication."
+    },
+    {
+      "id": "session-uaf",
+      "file": "session.c",
+      "function": "session_close",
+      "start_line": 26,
+      "end_line": 31,
+      "label": "vuln",
+      "cwe": "CWE-416",
+      "note": "s is read after free(s)."
+    },
+    {
+      "id": "session-expire",
+      "file": "session.c",
+      "function": "session_expire",
+      "start_line": 34,
+      "end_line": 45,
+      "label": "safe",
+      "cwe": "CWE-416",
+      "note": "Fields are read before the frees and the slot is cleared."
+    },
+    {
+      "id": "syslog-format",
+      "file": "logging.c",
+      "function": "log_node_message",
+      "start_line": 9,
+      "end_line": 15,
+      "label": "vuln",
+      "cwe": "CWE-134",
+      "note": "Node-controlled text is passed to syslog as the format string."
+    },
+    {
+      "id": "syslog-literal",
+      "file": "logging.c",
+      "function": "log_node_event",
+      "start_line": 18,
+      "end_line": 21,
+      "label": "safe",
+      "cwe": "CWE-134",
+      "note": "Constant format string."
+    },
+    {
+      "id": "status-overflow",
+      "file": "logging.c",
+      "function": "format_status",
+      "start_line": 24,
+      "end_line": 30,
+      "label": "vuln",
+      "cwe": "CWE-120",
+      "note": "sprintf into a 128-byte stack buffer with unbounded inputs, then strcpy to the caller."
+    },
+    {
+      "id": "health-bounded",
+      "file": "logging.c",
+      "function": "format_health",
+      "start_line": 33,
+      "end_line": 36,
+      "label": "safe",
+      "cwe": "CWE-120",
+      "note": "snprintf bounded by the caller's size."
+    },
+    {
+      "id": "update-cmdi",
+      "file": "update.c",
+      "function": "run_update",
+      "start_line": 8,
+      "end_line": 14,
+      "label": "vuln",
+      "cwe": "CWE-78",
+      "note": "URL is placed in a shell command; a single quote breaks out."
+    },
+    {
+      "id": "selftest-constant",
+      "file": "update.c",
+      "function": "run_selftest",
+      "start_line": 17,
+      "end_line": 20,
+      "label": "safe",
+      "cwe": "CWE-78",
+      "note": "system() with a constant command."
+    },
+    {
+      "id": "fetch-execv",
+      "file": "update.c",
+      "function": "fetch_image",
+      "start_line": 23,
+      "end_line": 33,
+      "label": "safe",
+      "cwe": "CWE-78",
+      "note": "execv with an argument vector and '--'; no shell."
+    }
+  ]
+}

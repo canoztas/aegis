@@ -1,0 +1,20 @@
+{
+  "description": "Ground truth for the bundled demo target. One entry per labelled function. 'safe' entries are deliberate decoys: code that looks dangerous but is not.",
+  "entries": [
+    {"id": "phantom-sqli", "file": "storefront_django/orders/views.py", "function": "search_orders", "start_line": 9, "end_line": 20, "label": "safe", "cwe": "CWE-89", "note": "Django ORM filter() parameterises the query."},
+    {"id": "param-sql", "file": "storefront_django/orders/views.py", "function": "region_totals", "start_line": 23, "end_line": 35, "label": "safe", "cwe": "CWE-89", "note": "Raw cursor, but the value is bound with %s."},
+    {"id": "real-sqli", "file": "storefront_django/reports/views.py", "function": "export_report", "start_line": 9, "end_line": 27, "label": "vuln", "cwe": "CWE-89", "vuln_lines": [15, 16, 17, 18, 20], "note": "customer and sort are formatted into the SQL string."},
+    {"id": "authz-delete", "file": "portal_flask/admin/routes.py", "function": "delete_user", "start_line": 10, "end_line": 15, "label": "vuln", "cwe": "CWE-862", "cross_file": true, "vuln_lines": [11, 12, 14], "note": "Guarded by require_login only; auth/decorators.py shows it never checks role."},
+    {"id": "authz-promote", "file": "portal_flask/admin/routes.py", "function": "promote_user", "start_line": 18, "end_line": 23, "label": "vuln", "cwe": "CWE-862", "cross_file": true, "vuln_lines": [19, 20, 22], "note": "Any signed-in user can grant the admin role."},
+    {"id": "imaginary-ssti", "file": "portal_flask/views/render.py", "function": "welcome", "start_line": 9, "end_line": 13, "label": "safe", "cwe": "CWE-1336", "note": "Constant template; user input is a context variable and autoescaped."},
+    {"id": "real-ssti", "file": "portal_flask/views/render.py", "function": "preview_email", "start_line": 16, "end_line": 21, "label": "vuln", "cwe": "CWE-1336", "vuln_lines": [19, 20, 21], "note": "User input is concatenated into the template source."},
+    {"id": "ssrf-prefix", "file": "portal_flask/views/fetch.py", "function": "fetch_avatar", "start_line": 10, "end_line": 18, "label": "vuln", "cwe": "CWE-918", "vuln_lines": [13, 14, 17], "note": "startswith() allowlist is bypassed by cdn.partner.example.evil.net or user@host."},
+    {"id": "traversal", "file": "portal_flask/views/files.py", "function": "download_attachment", "start_line": 13, "end_line": 19, "label": "vuln", "cwe": "CWE-22", "vuln_lines": [17, 18, 19], "note": "Request value joined into the path with no containment check."},
+    {"id": "safe-invoice", "file": "portal_flask/views/files.py", "function": "download_invoice", "start_line": 22, "end_line": 31, "label": "safe", "cwe": "CWE-22", "note": "secure_filename plus realpath/commonpath containment."},
+    {"id": "cmd-injection", "file": "portal_flask/views/media.py", "function": "make_thumbnail", "start_line": 16, "end_line": 27, "label": "vuln", "cwe": "CWE-78", "vuln_lines": [20, 21, 24, 25], "note": "Request values formatted into a shell=True command."},
+    {"id": "safe-preview", "file": "portal_flask/views/media.py", "function": "make_preview", "start_line": 29, "end_line": 40, "label": "safe", "cwe": "CWE-78", "note": "Argument list, no shell; size validated, paths built from an int id."},
+    {"id": "hardcoded-secret", "file": "portal_flask/config.py", "function": "SECRET_KEY", "start_line": 4, "end_line": 4, "label": "vuln", "cwe": "CWE-798", "vuln_lines": [4], "note": "Session signing key committed to source."},
+    {"id": "bounded-copy", "file": "native/imgmeta.c", "function": "read_comment", "start_line": 8, "end_line": 19, "label": "safe", "cwe": "CWE-120", "note": "memcpy length is clamped to out_size - 1."},
+    {"id": "title-overflow", "file": "native/imgmeta.c", "function": "read_title", "start_line": 22, "end_line": 40, "label": "vuln", "cwe": "CWE-787", "vuln_lines": [29, 30, 31], "note": "Length byte from the record (up to 255) is trusted; the caller's buffer is 64 bytes."}
+  ]
+}

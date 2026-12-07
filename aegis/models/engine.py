@@ -17,6 +17,17 @@ from aegis.models.schema import (
 from aegis.models.runtime_manager import DEFAULT_RUNTIME_MANAGER, ModelRuntimeManager
 
 
+def _augment_prompt(prompt: str, retrieved_knowledge: Optional[str]) -> str:
+    """Append Vul-RAG retrieved knowledge to a prompt (shared augmentation).
+
+    Applied uniformly to every lane's built prompt so it enriches all consensus
+    strategies identically. No-op when there is no retrieved knowledge.
+    """
+    if retrieved_knowledge:
+        return f"{prompt}\n\n{retrieved_knowledge}"
+    return prompt
+
+
 def _candidate_to_finding(candidate: FindingCandidate) -> Finding:
     """Convert FindingCandidate (parser-level) to core Finding dataclass."""
     fingerprint_src = (
@@ -181,10 +192,59 @@ class ModelExecutionEngine:
                 "snippet": chunk.get("snippet") or chunk.get("code"),
             }
             prompt = runner.build_prompt(chunk.get("code", ""), context)
+            # Shared Vul-RAG augmentation (if the chunk carries retrieved knowledge).
+            retrieved = chunk.get("retrieved_knowledge")
+            if retrieved:
+                context["retrieved_knowledge"] = retrieved
+                prompt = _augment_prompt(prompt, retrieved)
             prompts.append(prompt)
             contexts.append(context)
 
         return asyncio.run(runtime.run_batch(prompts, contexts, role=target_role))
+
+    def run_model_project_sync(
+        self,
+        model: ModelRecord,
+        source_files: Dict[str, str],
+        project_root: str,
+    ) -> ParserResult:
+        """Run a project-level (whole-repo) detector once over the full source tree.
+
+        Used for detectors that build a CPG/DB or otherwise need the entire
+        project on disk (Joern/CodeQL/Semgrep, LLMxCPG, IRIS) instead of the
+        per-chunk loop. The provider must expose ``analyze_project`` (ToolProvider
+        does). ``project_root`` is the on-disk temp tree from
+        :func:`aegis.utils.workspace.write_source_tree` and is passed to the tool
+        via ``settings['project_root']``.
+
+        Returns the raw ParserResult so the caller can emit parse errors and
+        convert candidates consistently.
+        """
+        runtime = self.runtime_manager.get_runtime(model)
+        provider = runtime.provider
+        config = dict(model.settings or {})
+        config["project_root"] = project_root
+
+        analyze_project = getattr(provider, "analyze_project", None)
+        if not callable(analyze_project):
+            return ParserResult(
+                findings=[],
+                parse_errors=[
+                    f"Model '{model.model_id}' is marked project-level but its "
+                    f"provider has no analyze_project()"
+                ],
+            )
+        return analyze_project(source_files, config)
+
+    def run_model_project_to_findings(
+        self,
+        model: ModelRecord,
+        source_files: Dict[str, str],
+        project_root: str,
+    ) -> List[Finding]:
+        """Project-level execution returning converted Finding objects."""
+        result = self.run_model_project_sync(model, source_files, project_root)
+        return [_candidate_to_finding(c) for c in result.findings]
 
     def run_model_batch_to_findings(
         self,

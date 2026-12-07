@@ -1,0 +1,26 @@
+[
+  {
+    "cwe": "CWE-89",
+    "cve": "SAMPLE-SQLI-PHP",
+    "severity": "high",
+    "functional_semantics": "Builds and executes a SQL database query using values taken from an HTTP request (GET/POST/REQUEST/COOKIE parameters).",
+    "vulnerability_cause_description": "Request-controlled input is concatenated or interpolated directly into a SQL query string that is passed to mysqli_query / PDO query / exec without using a prepared statement or parameter binding, allowing SQL injection.",
+    "trigger_condition": "An attacker controls a request parameter that flows into the query without escaping or parameterization.",
+    "specific_code_behavior": "A $_GET/$_POST/$_REQUEST/$_COOKIE value is concatenated into a string argument of mysqli_query() or $pdo->query()/exec().",
+    "solution": "Use parameterized queries: PDO::prepare() with bound parameters or mysqli prepared statements; never concatenate request input into SQL.",
+    "code_before": "$id = $_GET['id']; mysqli_query($conn, 'SELECT * FROM users WHERE id = ' . $id);",
+    "code_after": "$stmt = $pdo->prepare('SELECT * FROM users WHERE id = ?'); $stmt->execute([$_GET['id']]);"
+  },
+  {
+    "cwe": "CWE-78",
+    "cve": "SAMPLE-CMDI-PHP",
+    "severity": "critical",
+    "functional_semantics": "Executes an operating-system command or shell using values taken from an HTTP request.",
+    "vulnerability_cause_description": "Request-controlled input reaches a shell/command execution function (system/exec/shell_exec/passthru/popen) without escapeshellarg/escapeshellcmd, allowing OS command injection.",
+    "trigger_condition": "An attacker controls a request parameter used to build the command string.",
+    "specific_code_behavior": "A $_GET/$_POST value is concatenated into the argument of system()/exec()/shell_exec().",
+    "solution": "Avoid the shell; if unavoidable escape every argument with escapeshellarg() and prefer array-form process APIs.",
+    "code_before": "system('ping -c1 ' . $_GET['host']);",
+    "code_after": "system('ping -c1 ' . escapeshellarg($_GET['host']));"
+  }
+]

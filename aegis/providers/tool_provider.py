@@ -29,3 +29,18 @@ class ToolProvider:
 
     def generate(self, prompt: str, **kwargs) -> ParserResult:
         return self._analyze_sync(prompt, {"code": prompt, "file_path": "unknown", "line_start": 1}, **kwargs)
+
+    def analyze_project(
+        self,
+        source_files: Dict[str, str],
+        config: Optional[Dict[str, Any]] = None,
+    ) -> ParserResult:
+        """Run the wrapped tool over a whole project (whole-repo detectors).
+
+        Merges the tool's registered config with the per-scan config (which
+        carries ``project_root``) and delegates to ``ToolPlugin.analyze_project``.
+        """
+        cfg = dict(self.tool_config)
+        if config:
+            cfg.update(config)
+        return self.tool.analyze_project(source_files, cfg)

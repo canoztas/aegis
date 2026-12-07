@@ -1,0 +1,36 @@
+id: gptscan-php-deserialization
+cwe: CWE-502
+title: Insecure Deserialization
+languages: [php]
+severity: high
+scenario: >
+  The function deserializes data (unserialize) into PHP objects/values.
+property: >
+  Does request-controlled input reach unserialize() without an allowed_classes
+  restriction, allowing attacker-controlled object instantiation (object injection)?
+function_contain_any:
+  - "unserialize("
+function_not_contain_any: []
+recommendation: >
+  Do not unserialize untrusted input. Prefer json_decode for data interchange, or
+  pass unserialize(..., ['allowed_classes' => false]).
+semgrep:
+  rules:
+    - id: gptscan-php-deser-confirm
+      languages: [php]
+      severity: ERROR
+      mode: taint
+      message: Tainted request input reaches unserialize() (object injection)
+      metadata:
+        cwe: ["CWE-502: Deserialization of Untrusted Data"]
+        confidence: MEDIUM
+      pattern-sources:
+        - pattern: $_GET
+        - pattern: $_POST
+        - pattern: $_REQUEST
+        - pattern: $_COOKIE
+      pattern-sinks:
+        - pattern: unserialize(...)
+      pattern-sanitizers:
+        - pattern: unserialize($X, ['allowed_classes' => false])
+        - pattern: json_decode(...)

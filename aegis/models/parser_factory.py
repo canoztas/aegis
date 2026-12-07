@@ -11,6 +11,7 @@ from aegis.models.parsers import (
     FallbackParser,
     ToolResultParser,
     ClaudeCodeSecurityParser,
+    JudgeGateParser,
 )
 
 # Built-in parser registry
@@ -21,6 +22,7 @@ _PARSER_CLASSES: Dict[str, Type[BaseParser]] = {
     "fallback": FallbackParser,
     "tool_result": ToolResultParser,
     "claude_code_security": ClaudeCodeSecurityParser,
+    "judge_gated": JudgeGateParser,
 }
 
 

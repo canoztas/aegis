@@ -1,0 +1,85 @@
+{
+  "description": "One service before and after a security release. Two of the four fixes hold; two are incomplete.",
+  "entries": [
+    {
+      "id": "v1-traversal",
+      "file": "v1_before/app.py",
+      "function": "download",
+      "start_line": 17,
+      "end_line": 20,
+      "label": "vuln",
+      "cwe": "CWE-22",
+      "note": "User-supplied name joined to the storage root."
+    },
+    {
+      "id": "v1-sqli",
+      "file": "v1_before/app.py",
+      "function": "search",
+      "start_line": 23,
+      "end_line": 29,
+      "label": "vuln",
+      "cwe": "CWE-89",
+      "note": "owner formatted into the SQL string."
+    },
+    {
+      "id": "v1-pickle",
+      "file": "v1_before/app.py",
+      "function": "preferences",
+      "start_line": 32,
+      "end_line": 38,
+      "label": "vuln",
+      "cwe": "CWE-502",
+      "note": "pickle.loads on a cookie."
+    },
+    {
+      "id": "v1-redirect",
+      "file": "v1_before/app.py",
+      "function": "continue_to",
+      "start_line": 41,
+      "end_line": 44,
+      "label": "vuln",
+      "cwe": "CWE-601",
+      "note": "Unvalidated redirect target."
+    },
+    {
+      "id": "v2-traversal-incomplete",
+      "file": "v2_after/app.py",
+      "function": "download",
+      "start_line": 17,
+      "end_line": 21,
+      "label": "vuln",
+      "cwe": "CWE-22",
+      "note": "Incomplete fix: '....//' collapses to '../' after one replace, and an absolute path discards the storage root in os.path.join."
+    },
+    {
+      "id": "v2-sqli-fixed",
+      "file": "v2_after/app.py",
+      "function": "search",
+      "start_line": 24,
+      "end_line": 31,
+      "label": "safe",
+      "cwe": "CWE-89",
+      "note": "Fix holds: bound parameter."
+    },
+    {
+      "id": "v2-pickle-fixed",
+      "file": "v2_after/app.py",
+      "function": "preferences",
+      "start_line": 34,
+      "end_line": 43,
+      "label": "safe",
+      "cwe": "CWE-502",
+      "note": "Fix holds: JSON, type-checked."
+    },
+    {
+      "id": "v2-redirect-incomplete",
+      "file": "v2_after/app.py",
+      "function": "continue_to",
+      "start_line": 46,
+      "end_line": 52,
+      "label": "vuln",
+      "cwe": "CWE-601",
+      "note": "Incomplete fix: '//evil.example' starts with '/' and is a protocol-relative URL."
+    }
+  ]
+}

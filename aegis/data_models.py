@@ -50,7 +50,10 @@ class Finding:
         return cls(
             name=data.get("name", "Security Issue"),
             severity=data.get("severity", "medium"),
-            cwe=data.get("cwe", "CWE-20"),
+            # Match _candidate_to_finding's "unknown" sentinel (engine.py). Using
+            # "CWE-20" here would make unknown-CWE findings cluster with genuine
+            # CWE-20 (Improper Input Validation) findings in consensus.
+            cwe=data.get("cwe", "CWE-000"),
             file=data.get("file", ""),
             start_line=data.get("start_line", 0),
             end_line=data.get("end_line", 0),

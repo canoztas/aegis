@@ -51,10 +51,20 @@ DEFAULT_TOOL_REGISTRY = ToolRegistry()
 def register_builtin_tools(registry: ToolRegistry = DEFAULT_TOOL_REGISTRY) -> None:
     from aegis.tools.builtin.regex_tool import RegexTool
     from aegis.tools.builtin.sklearn_tool import SklearnTool, KaggleRFCFunctionsTool
+    from aegis.tools.builtin.semgrep_tool import SemgrepTool
+    from aegis.detectors.gptscan import GPTScanTool
+    from aegis.detectors.vulrag import VulRagTool
+    from aegis.detectors.llmxcpg import LLMxCPGTool
+    from aegis.detectors.iris import IRISTool
 
     registry.register_class(RegexTool)
     registry.register_class(SklearnTool)
     registry.register_class(KaggleRFCFunctionsTool)
+    registry.register_class(SemgrepTool)
+    registry.register_class(GPTScanTool)
+    registry.register_class(VulRagTool)
+    registry.register_class(LLMxCPGTool)
+    registry.register_class(IRISTool)
 
 
 register_builtin_tools()

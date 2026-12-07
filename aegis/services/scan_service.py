@@ -20,6 +20,8 @@ from aegis.models.engine import ModelExecutionEngine, _candidate_to_finding
 from aegis.models.registry import ModelRegistryV2
 from aegis.models.runtime_manager import DEFAULT_RUNTIME_MANAGER
 from aegis.utils import chunk_file_lines, debug_scan_log
+from aegis.utils.workspace import write_source_tree, cleanup_source_tree
+from aegis.utils.timeouts import run_with_timeout, DetectorTimeout
 
 
 def _get_model_device(model, engine) -> str:
@@ -87,6 +89,119 @@ class ScanService:
         for i in range(0, len(chunks), batch_size):
             yield chunks[i:i + batch_size]
 
+    def _detector_runnable(
+        self,
+        model: Any,
+        model_id: str,
+        emitter: EventEmitter,
+        pass_number: Optional[int] = None,
+    ) -> bool:
+        """Gate a resolved model on ModelStatus + its per-detector config flag.
+
+        Enforces status even for explicitly-selected model_ids (create_scan used
+        to bypass it) and honors the config flag every gated detector ships with
+        (constraint c). Ordinary models are unaffected.
+        """
+        from aegis.detectors.flags import is_detector_enabled
+
+        status = str(getattr(model, "status", "") or "").lower()
+        if status == "disabled":
+            emitter.warning(
+                f"Model '{model_id}' is disabled; skipping",
+                {"model_id": model_id, "pass": pass_number},
+            )
+            debug_scan_log(f"[scan-debug] skip disabled model: {model_id}")
+            return False
+        if not is_detector_enabled(model):
+            emitter.warning(
+                f"Detector '{model_id}' is gated off by its config flag; skipping",
+                {"model_id": model_id, "pass": pass_number},
+            )
+            debug_scan_log(f"[scan-debug] skip flag-off detector: {model_id}")
+            return False
+        return True
+
+    def _make_augmentor(self):
+        """Build a Vul-RAG shared augmentor if enabled (env AEGIS_ENABLE_VULRAG_AUGMENT).
+
+        Returns None when disabled or on init failure, so scans are unaffected by
+        default. When active, each chunk gets a ``retrieved_knowledge`` block that
+        every LLM lane's prompt is augmented with (under all consensus strategies).
+        """
+        from aegis.detectors.flags import parse_bool
+
+        if not parse_bool(os.environ.get("AEGIS_ENABLE_VULRAG_AUGMENT"), default=False):
+            return None
+        try:
+            from aegis.retrieval.augment import VulRagAugmentor
+
+            return VulRagAugmentor(kb_path=os.environ.get("AEGIS_VULRAG_KB") or None)
+        except Exception as e:  # pragma: no cover - defensive
+            debug_scan_log(f"[scan-debug] vulrag augmentor init failed: {e}")
+            return None
+
+    @staticmethod
+    def _augment_chunks(chunks: List[Dict[str, Any]], augmentor) -> None:
+        """Attach retrieved-knowledge blocks to chunks in place (no-op if disabled)."""
+        if not augmentor:
+            return
+        for chunk in chunks:
+            try:
+                chunk["retrieved_knowledge"] = augmentor.augment(chunk.get("code", ""))
+            except Exception:
+                chunk["retrieved_knowledge"] = ""
+
+    @staticmethod
+    def _is_project_level(model: Any) -> bool:
+        """Whether a model runs once over the whole repo (symbolic/CPG tools)
+        rather than through the per-chunk loop. Gated by settings.granularity."""
+        return str((getattr(model, "settings", None) or {}).get("granularity", "")).lower() == "project"
+
+    def _run_project_model(
+        self,
+        scan_id: str,
+        model: Any,
+        model_id: str,
+        source_files: Dict[str, str],
+        project_root: str,
+        engine: "ModelExecutionEngine",
+        emitter: EventEmitter,
+        pass_number: Optional[int] = None,
+    ) -> List[Finding]:
+        """Execute a whole-repo detector once against the on-disk source tree."""
+        timeout = int((getattr(model, "settings", None) or {}).get("timeout", 0) or 0)
+        try:
+            result = run_with_timeout(
+                engine.run_model_project_sync, timeout, model, source_files, project_root
+            )
+        except DetectorTimeout as e:
+            emitter.warning(
+                f"Project-level model '{model_id}' timed out ({e}); skipping",
+                {"model_id": model_id, "pass": pass_number},
+            )
+            debug_scan_log(f"[scan-debug] project model timeout: {model_id} ({e})")
+            return []
+        except Exception as e:
+            emitter.warning(
+                f"Project-level model '{model_id}' failed: {e}",
+                {"model_id": model_id, "pass": pass_number},
+            )
+            debug_scan_log(f"[scan-debug] project model failed: {model_id} error={e}")
+            return []
+
+        findings = [_candidate_to_finding(c) for c in result.findings]
+        if result.parse_errors:
+            emitter.warning(
+                "Model parse errors",
+                {"model_id": model_id, "pass": pass_number, "errors": result.parse_errors},
+            )
+        for finding in findings:
+            emitter.finding_emitted(finding.to_dict(), model_id)
+        debug_scan_log(
+            f"[scan-debug] project model complete: {model_id} findings={len(findings)}"
+        )
+        return findings
+
     def run_background(
         self,
         scan_id: str,
@@ -100,6 +215,9 @@ class ScanService:
         """Execute scan work inside a background thread."""
         with app.app_context():
             emitter = EventEmitter(scan_id)
+            # Lazily-created on-disk source tree for project-level detectors;
+            # torn down in the finally block.
+            project_tree: Dict[str, Optional[str]] = {"root": None}
             try:
                 processed_files: set[str] = set()
                 cancel_requested = False
@@ -120,6 +238,12 @@ class ScanService:
                 registry = ModelRegistryV2()
                 engine = ModelExecutionEngine(registry)
                 consensus = ConsensusEngine()
+                # Per-model weights for weighted_vote (defaults to 1.0 per model
+                # when the weight column is absent). Without this, weighted_vote
+                # silently treated every model as weight 1.0.
+                model_weights = registry.get_weights(model_ids)
+                # Optional Vul-RAG shared augmentation (off unless enabled).
+                augmentor = self._make_augmentor()
 
                 per_model_findings: Dict[str, List[Finding]] = {}
                 model_responses: List[ModelResponse] = []
@@ -137,6 +261,7 @@ class ScanService:
                         consensus_findings = consensus.merge(
                             model_responses,
                             strategy=effective_strategy,
+                            weights=model_weights,
                         )
                     except Exception as e:
                         emitter.warning("Consensus failed", {"error": str(e)})
@@ -202,6 +327,9 @@ class ScanService:
                         debug_scan_log(f"[scan-debug] model not found: {model_id}")
                         continue
 
+                    if not self._detector_runnable(model, model_id, emitter):
+                        continue
+
                     per_model_findings[model_id] = []
                     settings = model.settings or {}
                     runtime_cfg = settings.get("runtime", {})
@@ -242,7 +370,25 @@ class ScanService:
                     )
                     model_start_time = time.time()
 
-                    for file_path, content in source_files.items():
+                    is_project = self._is_project_level(model)
+                    if is_project:
+                        if project_tree["root"] is None:
+                            project_tree["root"] = write_source_tree(source_files)
+                        per_model_findings[model_id] = self._run_project_model(
+                            scan_id, model, model_id, source_files,
+                            project_tree["root"], engine, emitter,
+                        )
+                        processed_files.update(source_files.keys())
+                        processed_items += len(source_files)
+                        emitter.progress_update(
+                            progress_pct=min(100, int((processed_items / max(1, total_work_items)) * 100)),
+                            current=processed_items,
+                            total=total_work_items,
+                            message=f"Project scan [{model.display_name or model_id}]",
+                        )
+
+                    # Per-chunk loop is skipped for project-level detectors.
+                    for file_path, content in ({} if is_project else source_files).items():
                         if cancel_requested or self._is_cancelled(scan_id):
                             cancel_requested = True
                             break
@@ -268,6 +414,8 @@ class ScanService:
                                 "line_end": line_end,
                                 "snippet": chunk_content,
                             })
+
+                        self._augment_chunks(chunks, augmentor)
 
                         if not chunks:
                             debug_scan_log(f"[scan-debug] no chunks for {file_path} (scan={scan_id})")
@@ -384,6 +532,8 @@ class ScanService:
                     model_responses,
                     strategy=consensus_strategy or "union",
                     judge_model=judge_model,
+                    weights=model_weights,
+                    judge_request_params={"source_files": source_files},
                 )
 
                 scan_result = ScanResult(
@@ -450,6 +600,8 @@ class ScanService:
                         print(f"Warning: Failed to mark scan failed in database: {err}")
             finally:
                 self.scan_state.cancel_events.pop(scan_id, None)
+                if project_tree["root"]:
+                    cleanup_source_tree(project_tree["root"])
 
     def run_cascade_background(
         self,
@@ -532,6 +684,8 @@ class ScanService:
                     pass1_responses,
                     strategy=config.pass1_strategy,
                     judge_model=pass1_judge_model,
+                    weights=registry.get_weights(config.pass1_models),
+                    judge_request_params={"source_files": source_files},
                 )
 
                 # Identify flagged files
@@ -619,6 +773,8 @@ class ScanService:
                         pass2_responses,
                         strategy=config.pass2_strategy,
                         judge_model=pass2_judge_model,
+                        weights=registry.get_weights(config.pass2_models),
+                        judge_request_params={"source_files": source_files},
                     )
 
                     pass2_duration_ms = int((time.time() - pass2_start_time) * 1000)
@@ -742,6 +898,7 @@ class ScanService:
         """
         model_responses: List[ModelResponse] = []
         per_model_findings: Dict[str, List[Finding]] = {}
+        augmentor = self._make_augmentor()
 
         total_work_items = len(model_ids) * len(source_files)
         processed_items = 0
@@ -754,6 +911,9 @@ class ScanService:
             if not model:
                 emitter.warning(f"Model '{model_id}' not found", {"model_id": model_id, "pass": pass_number})
                 debug_scan_log(f"[scan-debug] cascade pass {pass_number}: model not found: {model_id}")
+                continue
+
+            if not self._detector_runnable(model, model_id, emitter, pass_number):
                 continue
 
             per_model_findings[model_id] = []
@@ -792,7 +952,26 @@ class ScanService:
             )
             model_start_time = time.time()
 
-            for file_path, content in source_files.items():
+            is_project = self._is_project_level(model)
+            if is_project:
+                proj_root = write_source_tree(source_files)
+                try:
+                    per_model_findings[model_id] = self._run_project_model(
+                        scan_id, model, model_id, source_files,
+                        proj_root, engine, emitter, pass_number,
+                    )
+                finally:
+                    cleanup_source_tree(proj_root)
+                processed_items += len(source_files)
+                emitter.progress_update(
+                    progress_pct=int((processed_items / max(1, total_work_items)) * 100),
+                    current=processed_items,
+                    total=total_work_items,
+                    message=f"Pass {pass_number}: project scan [{model_name}]",
+                )
+
+            # Per-chunk loop is skipped for project-level detectors.
+            for file_path, content in ({} if is_project else source_files).items():
                 if self._is_cancelled(scan_id):
                     break
 
@@ -816,6 +995,8 @@ class ScanService:
                         "line_end": line_end,
                         "snippet": chunk_content,
                     })
+
+                self._augment_chunks(chunks, augmentor)
 
                 if not chunks:
                     continue

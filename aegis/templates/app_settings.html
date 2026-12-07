@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+
+{% block title %}Settings - Aegis{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-4 py-4" style="max-width: 1600px;">
+  <div class="mb-4 fade-in">
+    <h1 class="display-5 fw-bold text-light font-monospace mb-2" style="letter-spacing: 0.1em;">
+      <i class="bi bi-gear-fill me-3" style="color: var(--brand-primary);"></i>SETTINGS
+    </h1>
+    <p class="text-muted font-monospace mb-0">Scanner configuration. Model registration and API keys live under
+      MODELS.</p>
+  </div>
+
+  <div class="card bg-panel border-subtle shadow-sm mb-4">
+    <div class="card-header bg-black border-bottom border-subtle p-0">
+      <ul class="nav nav-tabs border-0" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button class="nav-link active rounded-0 border-0 text-uppercase font-monospace small px-4 py-3"
+            id="prompts-tab" data-bs-toggle="tab" data-bs-target="#prompts" type="button" role="tab"
+            style="letter-spacing: 0.08em;">
+            <i class="bi bi-chat-left-text me-2"></i> PROMPTS
+          </button>
+        </li>
+      </ul>
+    </div>
+    <div class="card-body p-4 tab-content">
+     <div class="tab-pane fade show active" id="prompts" role="tabpanel">
+      <p class="text-muted small mb-4">What Aegis sends to each language model. Edit, preview, save: the next model
+        call uses it.</p>
+      <div class="row g-4">
+        <div class="col-lg-4 col-xl-3">
+          <div id="promptList" class="prompt-list">
+            <span class="text-muted font-monospace small">Loading prompts...</span>
+          </div>
+        </div>
+        <div class="col-lg-8 col-xl-9">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+            <div>
+              <h5 class="font-monospace text-light mb-1" id="promptTitle">&nbsp;</h5>
+              <code class="small text-primary" id="promptKey"></code>
+            </div>
+            <span class="prompt-status" id="promptStatus"></span>
+          </div>
+          <p class="text-muted small mb-3" id="promptDescription"></p>
+
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <small class="text-muted font-monospace text-uppercase" style="letter-spacing: 0.08em;">Placeholders</small>
+            <div id="promptPlaceholders" class="d-flex flex-wrap gap-2"></div>
+          </div>
+
+          <textarea id="promptEditor" class="form-control bg-panel border-subtle text-light font-monospace prompt-editor"
+            spellcheck="false" aria-label="Prompt text"></textarea>
+
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+            <small class="text-muted font-monospace" id="promptCharCount"></small>
+            <div class="d-flex gap-2">
+              <button type="button" class="btn btn-outline-secondary btn-sm font-monospace" id="promptPreviewBtn">
+                <i class="bi bi-eye me-1"></i> Preview
+              </button>
+              <button type="button" class="btn btn-outline-warning btn-sm font-monospace" id="promptResetBtn">
+                <i class="bi bi-arrow-counterclockwise me-1"></i> Reset to default
+              </button>
+              <button type="button" class="btn btn-success btn-sm font-monospace" id="promptSaveBtn">
+                <i class="bi bi-save me-1"></i> Save
+              </button>
+            </div>
+          </div>
+
+          <div id="promptPreviewWrap" class="mt-4" style="display: none;">
+            <small class="text-muted font-monospace text-uppercase" style="letter-spacing: 0.08em;">
+              Rendered with sample values: what the model receives
+            </small>
+            <pre id="promptPreview" class="prompt-preview mt-2"></pre>
+          </div>
+        </div>
+      </div>
+
+      <div class="prompt-note mt-4">
+        <i class="bi bi-info-circle-fill me-2"></i>
+        A prompt template set on an individual model still overrides these for that model. Classifier models
+        (CodeBERT, VulBERTa, UnixCoder) take raw code and use no prompt.
+      </div>
+     </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .prompt-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .prompt-group-label {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin: 12px 0 4px;
+  }
+
+  .prompt-group-label:first-child {
+    margin-top: 0;
+  }
+
+  .prompt-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 10px 12px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-left: 3px solid transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .prompt-item:hover {
+    border-color: var(--brand-primary);
+    color: var(--text-main);
+  }
+
+  .prompt-item.active {
+    border-left-color: var(--brand-primary);
+    color: var(--text-main);
+    background: rgba(44, 140, 127, 0.12);
+  }
+
+  .prompt-badge-modified {
+    flex-shrink: 0;
+    font-size: 0.6rem;
+    letter-spacing: 0.08em;
+    padding: 2px 6px;
+    color: #0b0b0b;
+    background: var(--brand-accent);
+  }
+
+  .prompt-chip {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    padding: 2px 8px;
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    background: var(--bg-surface);
+  }
+
+  .prompt-chip.required {
+    border-color: var(--brand-primary);
+    color: var(--brand-hover);
+  }
+
+  /* textarea.form-control (Bootstrap) outranks a bare class on min-height. */
+  textarea.prompt-editor {
+    height: 460px;
+    min-height: 240px;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    resize: vertical;
+    white-space: pre;
+    overflow-wrap: normal;
+    overflow-x: auto;
+    tab-size: 2;
+  }
+
+  .prompt-status {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.08em;
+    padding: 4px 8px;
+    border: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .prompt-status.modified {
+    border-color: var(--brand-accent);
+    color: var(--brand-accent);
+  }
+
+  .prompt-status.dirty {
+    border-color: var(--brand-secondary);
+    color: #ff8a7a;
+  }
+
+  .prompt-preview {
+    max-height: 360px;
+    overflow: auto;
+    padding: 12px;
+    margin: 0;
+    background: #050505;
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .prompt-note {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    border-left: 3px solid var(--brand-primary);
+    padding: 8px 12px;
+    background: var(--bg-surface);
+  }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/prompts.js') }}"></script>
+{% endblock %}
