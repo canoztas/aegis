@@ -45,8 +45,8 @@ Numbers for the table tent:
 python scripts/score_demo_scan.py <scan_id> --url http://127.0.0.1:5050 --details
 ```
 
-It prints, per model and per strategy, real vulnerabilities found (of 10) and
-decoys flagged (of 5). Fifteen labels is an illustration, not a benchmark: say so.
+It prints, per model and per strategy, real vulnerabilities found (of 9) and
+decoys flagged (of 6). Fifteen labels is an illustration, not a benchmark: say so.
 
 ## More scenarios
 
@@ -87,3 +87,34 @@ The scan appears in Aegis History while the agent waits for it.
 - Models that share training data share blind spots: agreement is not proof.
 - Agreement is computed per CWE family and overlapping lines, so two models
   that describe one bug with unrelated CWEs count as two findings.
+
+## Rehearsal on the demo MacBook (2026-12-07)
+
+Panel: Claude Code deep, `qwen2.5-coder:32b`, `qwen3-coder:30b`, CodeBERT,
+VulBERTa, UnixCoder. Cells are real vulnerabilities found / safe twins flagged.
+One run each; local models vary between runs.
+
+| Scenario | Time | Claude Code | qwen2.5 | qwen3 | CodeBERT | As run |
+|---|---|---|---|---|---|---|
+| panel-split (union) | 340 s | 9/9, 0/6 | 8/9, 0/6 | 7/9, 0/6 | 9/9, 6/6 | 9/9, 6/6 |
+| judge, Claude Code as judge | 560 s | | | | | 9/9, 1/6 |
+| judge, qwen3 as judge | 377 s | | | | | 8/9, 0/6 |
+| patch-review (majority) | 93 s | 2/6, 0/2 | 5/6, 0/2 | 5/6, 0/2 | 6/6, 2/2 | 5/6, 0/2 |
+| native (union) | 121 s | 6/6, 0/7 | 4/6, 2/7 | 4/6, 2/7 | 6/6, 7/7 | 6/6, 7/7 |
+| cascade | 124 s | 6/6, 0/7 | 4/6, 2/7 | 4/6, 2/7 | 6/6, 7/7 | 6/6, 2/7 |
+| polyglot (majority) | 142 s | 3/6, 0/6 | 6/6, 2/6 | 2/6, 0/6 | 6/6, 6/6 | 1/6, 0/6 |
+| air-gapped (majority, no Claude) | 160 s | | 8/9, 0/6 | 7/9, 0/6 | 9/9, 6/6 | 4/9, 0/6 |
+
+What the rehearsal showed:
+
+- CodeBERT flags every function, real or safe. UNION therefore keeps every
+  decoy; the judge removes them (6 decoys down to 1 or 0).
+- VulBERTa and UnixCoder did not run on this machine (tokenizer vocabulary
+  mismatch; remote model code incompatible with transformers 5). They count as
+  silent panel members, which is why WEIGHTED kept nothing: it needs more than
+  half of the panel's weight. Leave them out of the panel or fix them first.
+- Majority vote on the Node.js target kept 1 of 6: models found the bugs but
+  labelled them with CWEs from different families, so they did not cluster.
+- Claude Code found both cross-file authorization bugs and cited
+  `auth/decorators.py`. It costs about 0.17 USD per file.
+- Wi-Fi was not actually switched off for the air-gapped run.

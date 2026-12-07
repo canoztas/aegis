@@ -9,7 +9,7 @@ Ground truth and READMEs are left out of the upload zips.
 
 | Target | Language | Real | Safe twins | What it is for |
 |---|---|---|---|---|
-| `../demo-target` | Python (Django, Flask) + C | 10 | 5 | Panel disagreement, cross-file authorization |
+| `../demo-target` | Python (Django, Flask) + C | 9 | 6 | Panel disagreement, cross-file authorization |
 | `patch-review` | Python (Flask) | 6 | 2 | The same service before and after a security release: two fixes hold, two are incomplete |
 | `iot-gateway` | C | 6 | 7 | Memory safety and injection; the language the HF classifiers were trained on |
 | `node-api` | JavaScript (Express) | 6 | 6 | NoSQL injection, unverified JWT, eval, XSS, prototype pollution |
