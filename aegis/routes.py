@@ -894,6 +894,7 @@ def list_scans() -> Any:
 
                 scans.append({
                     "scan_id": scan_data['scan_id'],
+                    "upload_filename": scan_data.get('upload_filename'),
                     "status": scan_data['status'],
                     "consensus_strategy": scan_data.get('consensus_strategy', 'union'),
                     "total_files": scan_data.get('total_files', 0),

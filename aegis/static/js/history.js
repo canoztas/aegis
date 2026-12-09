@@ -69,6 +69,18 @@ function renderScans(scans) {
     });
 }
 
+function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, ch => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    })[ch]);
+}
+
+// "NodeGoat.zip" -> "NodeGoat"; falls back to the scan id when the upload name is unknown.
+function scanTargetName(scan) {
+    const name = (scan.upload_filename || "").replace(/\.zip$/i, "");
+    return name || null;
+}
+
 function createScanCard(scan) {
     const col = document.createElement("div");
     col.className = "col-12";
@@ -106,7 +118,8 @@ function createScanCard(scan) {
                 <div class="flex-grow-1">
                     <div class="d-flex align-items-center gap-2 mb-1">
                         ${statusBadge}
-                        <h6 class="mb-0 font-monospace text-light small text-truncate" style="max-width: 250px;">${scan.scan_id}</h6>
+                        <h5 class="mb-0 text-light fw-bold text-truncate" style="max-width: 420px;">${escapeHtml(scanTargetName(scan) || "UNKNOWN_TARGET")}</h5>
+                        <span class="font-monospace text-secondary extra-small text-truncate" style="max-width: 250px;">${scan.scan_id}</span>
                     </div>
                     <div class="d-flex gap-3 text-secondary extra-small font-monospace">
                         <span><i class="bi bi-clock me-1"></i>${timestamp}</span>
@@ -184,6 +197,8 @@ function filterHistory(query) {
     const lowerQuery = query.toLowerCase();
     const filtered = allScans.filter(scan =>
         scan.scan_id.toLowerCase().includes(lowerQuery) ||
+        (scan.upload_filename && scan.upload_filename.toLowerCase().includes(lowerQuery)) ||
+        (scan.consensus_strategy && scan.consensus_strategy.toLowerCase().includes(lowerQuery)) ||
         (scan.status && scan.status.toLowerCase().includes(lowerQuery))
     );
     renderScans(filtered);
