@@ -583,10 +583,7 @@ class HFLocalProvider:
                            if k not in ("trust_remote_code", "tokenizer_id")}
             model_kwargs["trust_remote_code"] = True
 
-            self._model = _AutoModel.from_pretrained(
-                self.model_id,
-                **model_kwargs,
-            )
+            self._model = self._from_pretrained_custom(model_kwargs)
 
             # Move to device if not using device_map
             if "device_map" not in safe_kwargs and self.device:
@@ -602,6 +599,58 @@ class HFLocalProvider:
         except Exception as e:
             logger.error(f"Failed to load custom model {self.model_id}: {e}")
             raise
+
+    def _from_pretrained_custom(self, model_kwargs: Dict[str, Any]) -> Any:
+        """Load a custom-architecture classifier with its head intact."""
+        from transformers import AutoConfig, AutoModelForSequenceClassification
+
+        config = AutoConfig.from_pretrained(self.model_id, trust_remote_code=True)
+        architectures = getattr(config, "architectures", None) or []
+        if any(str(a).endswith("ForSequenceClassification") for a in architectures):
+            # e.g. VulBERTa: AutoModel would silently drop the classifier head
+            # and leave only the encoder.
+            return AutoModelForSequenceClassification.from_pretrained(self.model_id, **model_kwargs)
+
+        try:
+            return _AutoModel.from_pretrained(self.model_id, **model_kwargs)
+        except RuntimeError as err:
+            if "meta device" not in str(err):
+                raise
+            # Remote code that calls from_pretrained() inside __init__ (UnixCoder /
+            # CodeBERT PrimeVul) cannot be built under transformers 5's meta-device
+            # initialisation. Build the module directly and load its weights.
+            logger.info(f"Building {self.model_id} outside meta-device init: {err.__class__.__name__}")
+            return self._build_remote_model(config)
+
+    def _build_remote_model(self, config: Any) -> Any:
+        from huggingface_hub import hf_hub_download
+        from transformers.dynamic_module_utils import get_class_from_dynamic_module
+
+        class_ref = (getattr(config, "auto_map", None) or {}).get("AutoModel")
+        if not class_ref:
+            raise RuntimeError(f"{self.model_id} has no AutoModel entry in auto_map")
+        model_cls = get_class_from_dynamic_module(class_ref, self.model_id)
+        model = model_cls(config)
+
+        try:
+            from safetensors.torch import load_file
+
+            state_dict = load_file(hf_hub_download(self.model_id, "model.safetensors"))
+        except Exception:
+            state_dict = _torch.load(
+                hf_hub_download(self.model_id, "pytorch_model.bin"),
+                map_location="cpu",
+                weights_only=True,
+            )
+        result = model.load_state_dict(state_dict, strict=False)
+        if result.missing_keys:
+            raise RuntimeError(
+                f"{self.model_id}: {len(result.missing_keys)} weights missing after load, "
+                f"e.g. {result.missing_keys[:3]}"
+            )
+        if result.unexpected_keys:
+            logger.warning(f"{self.model_id}: ignored unexpected weights {result.unexpected_keys[:3]}")
+        return model
 
     def _custom_classify(self, text: str) -> List[Dict[str, Any]]:
         """
@@ -1618,8 +1667,7 @@ VULBERTA_DEVIGN = {
     "description": "RoBERTa-based C/C++ vulnerability detector trained on CodeXGLUE Devign (F1: 0.57)",
     "custom_loading": True,  # Custom model architecture
     "hf_kwargs": {
-        "trust_remote_code": True,  # Required for custom tokenizer
-        "tokenizer_id": "roberta-base",  # Fallback tokenizer if libclang not available
+        "trust_remote_code": True,  # Repo's own Clang tokenizer (needs libclang)
     },
 }
 

@@ -104,10 +104,10 @@ HF_VULBERTA_DEVIGN = {
         "threshold": 0.5,
     },
     "hf_kwargs": {
+        # The repo ships its own Clang-based tokenizer (50k vocab, needs
+        # libclang). roberta-base's 50,265-token vocab overruns the model's
+        # embeddings, so do not substitute it.
         "trust_remote_code": True,
-        # VulBERTa uses a custom C/C++ tokenizer that requires libclang
-        # Fallback to roberta-base tokenizer if libclang not available
-        "tokenizer_id": "roberta-base",
     },
     "generation_kwargs": {},
     "custom_loading": True,
